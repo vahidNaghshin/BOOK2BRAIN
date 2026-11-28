@@ -30,6 +30,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
+from app.extraction.check import test_connection as check_connection
 from app.extraction.errors import ExtractionError, ModelConfigError
 from app.extraction.model_config import LlmModelConfig, ModelRegistry
 from app.extraction.prompts import get_prompt
@@ -240,6 +241,16 @@ class KnowledgeExtractionService:
                 )
             )
         return options
+
+    def test_model(self, model_id: str) -> tuple[bool, str]:
+        """Send a one-word prompt to a model to see whether it can be reached. Returns (ok, one-line detail); never raises."""
+        try:
+            config = self.registry.get(model_id)
+        except ModelConfigError as exc:
+            return False, str(exc)
+        environ = self._environ if self._environ is not None else load_environment()
+        provider = self._provider_factory(config) if self._provider_factory else None
+        return check_connection(config, environ, provider)
 
     def _registry_for(self, model_id: str | None) -> ModelRegistry:
         """The registry a run uses: the selected model for every category, else the application setup."""
@@ -900,11 +911,12 @@ def create_extraction_service(
 ) -> KnowledgeExtractionService:
     """The service wired from the application settings: the models file, the default model and .env credentials."""
     settings = settings or get_settings()
+    environ = load_environment() if environ is None else environ
     return KnowledgeExtractionService(
         session,
-        load_model_registry(settings),
+        load_model_registry(settings, environ),
         ExtractionSettings.from_settings(settings),
-        environ=load_environment() if environ is None else environ,
+        environ=environ,
     )
 
 

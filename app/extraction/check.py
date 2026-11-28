@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from app.config import PROJECT_ROOT
+from app.extraction.bedrock import discover_bedrock_models
 from app.extraction.errors import ExtractionError
 from app.extraction.model_config import LlmModelConfig, ModelRegistry
 from app.extraction.providers import LlmMessage, LlmProvider, LlmRequest, create_provider
@@ -44,7 +45,9 @@ def test_connection(config: LlmModelConfig, environ: Mapping[str, str], provider
         return False, f"{type(exc).__name__}: {exc}"
     elapsed = time.perf_counter() - started
     reply = " ".join(response.text.split())[:60]
-    return True, f"{elapsed:.1f}s, reply={reply!r}, model={response.model}, tokens={response.input_tokens}/{response.output_tokens}"
+    omitted = response.extra.get("omitted_fields")
+    note = f", request sent without {'/'.join(omitted)} (the model refuses it)" if omitted else ""
+    return True, f"{elapsed:.1f}s, reply={reply!r}, model={response.model}, tokens={response.input_tokens}/{response.output_tokens}{note}"
 
 
 def status(config: LlmModelConfig, environ: Mapping[str, str]) -> str:
@@ -82,7 +85,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environ = load_environment() if environ is None else environ
 
     try:
-        registry = ModelRegistry.from_file(args.models_file)
+        registry = ModelRegistry.from_file(args.models_file, extra_configs=discover_bedrock_models(environ))
         if args.model:
             targets = [registry.get(args.model)]
         elif args.all:

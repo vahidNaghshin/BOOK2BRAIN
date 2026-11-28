@@ -2,7 +2,7 @@
 
     python -m tools.extract_knowledge                              list books and models
     python -m tools.extract_knowledge --book Latent --outline      chapters and sections with ids and passage counts
-    python -m tools.extract_knowledge --book Latent --model stormy-claude-haiku-5.5 --types concept --limit 3
+    python -m tools.extract_knowledge --book Latent --model bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0 --types concept --limit 3
     python -m tools.extract_knowledge --chapter NODE_ID --types all --yes
     python -m tools.extract_knowledge --section NODE_ID --types equation --dry-run   call the model, store nothing
     python -m tools.extract_knowledge --book Latent --runs         recent runs;  --status RUN_ID for one run
@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import PROJECT_ROOT, get_settings
+from app.extraction.bedrock import discover_bedrock_models
 from app.extraction.errors import ExtractionError
 from app.extraction.model_config import ModelRegistry
 from app.extraction.settings import ExtractionSettings, load_environment
@@ -147,6 +148,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
             models_path(settings.extraction_models_file, args.models_file),
             default_id=settings.extraction_model_id,
             overrides=settings.extraction_model_overrides,
+            extra_configs=discover_bedrock_models(environ),
         )
     except ExtractionError as exc:
         print(f"Error: {exc}", file=sys.stderr)

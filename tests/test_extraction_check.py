@@ -25,6 +25,30 @@ def test_connection_failures_are_reported_not_raised():
     assert not ok and "TEST_LLM_KEY" in detail
 
 
+def test_the_service_tests_a_model_through_its_provider(session):
+    from app.extraction.model_config import ModelRegistry
+    from app.extraction.settings import ExtractionSettings
+    from app.services.knowledge_extraction_service import KnowledgeExtractionService
+
+    local, hosted = make_config(), hosted_config()
+    providers = {
+        local.id: ScriptedProvider(local, [LlmResponse(text="pong", model="m", input_tokens=3, output_tokens=1)]),
+        hosted.id: ScriptedProvider(hosted, [ProviderTimeoutError("slow")]),
+    }
+    service = KnowledgeExtractionService(
+        session, ModelRegistry([local, hosted]), ExtractionSettings(),
+        environ={"TEST_LLM_KEY": SECRET}, provider_factory=lambda c: providers[c.id],
+    )
+    ok, detail = service.test_model(local.id)
+    assert ok and "pong" in detail
+    ok, detail = service.test_model(hosted.id)
+    assert not ok and "ProviderTimeoutError" in detail and SECRET not in detail
+    ok, detail = service.test_model("nope")
+    assert not ok and "nope" in detail
+    service._environ = {}  # no key: reported, not raised
+    assert not service.test_model(hosted.id)[0]
+
+
 def test_status_and_listing(tmp_path, capsys):
     models = tmp_path / "m.json"
     models.write_text(json.dumps({"models": [

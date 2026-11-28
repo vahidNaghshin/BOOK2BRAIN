@@ -20,3 +20,4 @@ latex2mathml>=3.77,<4
 pytest
 # Test fixtures only: renders ground-truth equations into PDFs
 matplotlib>=3.8
+boto3

@@ -3,7 +3,7 @@
 The extraction service only knows `LlmProvider.complete(LlmRequest) -> LlmResponse`. Everything that
 differs between providers (URL, headers, request body, response format, structured-output support,
 which generation parameters are accepted, error mapping) lives here. A new provider is one class plus
-an entry in PROVIDER_FACTORIES. Uses the standard library only; the HTTP transport can be replaced,
+an entry in PROVIDER_FACTORIES. Uses the standard library only (boto3 for AWS Bedrock); the HTTP transport can be replaced,
 which is how tests run without network access.
 """
 
@@ -11,15 +11,25 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socket
 import urllib.error
-import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app.extraction.bedrock import (
+    SYSTEM_FIELD,
+    aws_region,
+    map_aws_error,
+    omitted_fields,
+    rejected_field,
+    remember_omitted_field,
+)
+from app.extraction.bedrock import create_session as bedrock_session
 from app.extraction.errors import (
+    ExtractionError,
     ModelConfigError,
     ProviderAuthError,
     ProviderConnectionError,
@@ -33,6 +43,8 @@ from app.extraction.model_config import LlmModelConfig, ProviderKind, Structured
 logger = logging.getLogger(__name__)
 
 _ERROR_SNIPPET = 300
+# Optional Bedrock request fields (temperature, topP, system) that may be dropped for one model before giving up.
+_MAX_ADAPTATIONS = 3
 
 
 @dataclass(frozen=True)
@@ -235,43 +247,89 @@ class AnthropicProvider(_HttpProvider):
         )
 
 
-class StormyProvider(_HttpProvider):
-    """Stormy API: POST /api/v1/messages with a form field `message` holding JSON.
+class BedrockProvider:
+    """AWS Bedrock through the model-independent Converse API, so every listed model is called the same way.
 
-    The API has no system-prompt, JSON-mode or generation-parameter fields, so the system prompt is
-    prepended to the user input and the answer is parsed and validated by the caller. Every call is a
-    fresh conversation (no conversation_id), so the full prompt history is sent each time.
+    Authenticates with the AWS profile (AWS_PROFILE); there is no API key. Retries are left to the
+    extraction service, so boto3's own retries are limited to one attempt.
     """
 
-    def build_payload(self, request: LlmRequest) -> dict[str, Any]:
-        turns = [request.system] + [
-            m.content if m.role == "user" else f"[Your previous answer]\n{m.content}" for m in request.messages
-        ]
-        return {"user_input": "\n\n".join(turns), "model": self.config.model, "streaming": False}
+    def __init__(self, config: LlmModelConfig, environ: Mapping[str, str] | None = None, client: Any | None = None) -> None:
+        self.config = config
+        self._environ = environ if environ is not None else os.environ
+        self._client = client
+
+    def _runtime(self) -> Any:
+        if self._client is None:
+            from botocore.config import Config
+
+            session = bedrock_session(self._environ)
+            self._client = session.client(
+                "bedrock-runtime",
+                region_name=aws_region(self._environ),
+                config=Config(read_timeout=self.config.timeout_seconds, retries={"max_attempts": 1}),
+            )
+        return self._client
+
+    def build_payload(self, request: LlmRequest, omit: frozenset[str] = frozenset()) -> dict[str, Any]:
+        """The Converse request. `omit` names optional fields the model refuses ("temperature", "topP", "system")."""
+        config = self.config
+        inference: dict[str, Any] = {"maxTokens": config.max_output_tokens}
+        if config.supports_temperature and config.temperature is not None and "temperature" not in omit:
+            inference["temperature"] = config.temperature
+        if config.top_p is not None and "topP" not in omit:
+            inference["topP"] = config.top_p
+        messages = [{"role": m.role, "content": [{"text": m.content}]} for m in request.messages]
+        payload: dict[str, Any] = {"modelId": config.model, "messages": messages, "inferenceConfig": inference}
+        if request.system and SYSTEM_FIELD in omit and messages:
+            # A model without system prompts gets the instructions at the top of the first user message.
+            first = messages[0]["content"][0]
+            first["text"] = f"{request.system}\n\n{first['text']}"
+        elif request.system:
+            payload["system"] = [{"text": request.system}]
+        if config.sendable_extra_params():
+            payload["additionalModelRequestFields"] = config.sendable_extra_params()
+        return payload
 
     def complete(self, request: LlmRequest) -> LlmResponse:
-        form = urllib.parse.urlencode({"message": json.dumps(self.build_payload(request))}).encode("utf-8")
-        headers = {
-            "Authorization": f"Bearer {self._api_key or ''}",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-        }
-        result = self._transport(f"{self.config.resolved_base_url}/api/v1/messages/", headers, form, self.config.timeout_seconds)
-        raise_for_status(result)
-        data = _decode(result)
-        text = data.get("message")
-        if not isinstance(text, str) or not text.strip():
-            raise ProviderResponseError("The Stormy response has no message text.")
-        meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+        """Call the model. A model's refusal of an optional field is answered by sending the request without it."""
+        omit = set(omitted_fields(self.config.model))
+        for _ in range(_MAX_ADAPTATIONS + 1):
+            try:
+                data = self._runtime().converse(**self.build_payload(request, frozenset(omit)))
+                break
+            except ExtractionError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - botocore raises many types; all are mapped
+                field = rejected_field(exc)
+                if field is None or field in omit:
+                    raise map_aws_error(exc) from exc
+                logger.info("%s does not accept '%s'; sending the request without it.", self.config.model, field)
+                omit.add(field)
+                remember_omitted_field(self.config.model, field)
+        else:
+            raise ProviderRequestError("AWS Bedrock kept rejecting optional request fields for this model.")
+        try:
+            blocks = data["output"]["message"]["content"]
+        except (KeyError, TypeError) as exc:
+            raise ProviderResponseError("The Bedrock response has no message content.") from exc
+        text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+        if not text:
+            raise ProviderResponseError("The Bedrock response has no text content.")
+        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        stop = data.get("stopReason")
         return LlmResponse(
             text=text,
-            model=str(meta.get("model") or self.config.model),
+            model=self.config.model,
             model_version=self.config.model_version,
-            input_tokens=meta.get("input_tokens"),
-            output_tokens=meta.get("output_tokens"),
-            finish_reason=None,
-            extra={k: meta[k] for k in ("conversation_id", "message_id") if k in meta},
+            input_tokens=usage.get("inputTokens"),
+            output_tokens=usage.get("outputTokens"),
+            finish_reason="length" if stop == "max_tokens" else ("stop" if stop == "end_turn" else stop),
+            extra={"omitted_fields": sorted(omit)} if omit else {},
         )
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(config={self.config.id!r})"
 
 
 ProviderFactory = Callable[[LlmModelConfig, str | None, Transport | None], LlmProvider]
@@ -281,7 +339,6 @@ PROVIDER_FACTORIES: dict[ProviderKind, ProviderFactory] = {
     ProviderKind.OLLAMA: OpenAIChatProvider,
     ProviderKind.OPENAI_COMPATIBLE: OpenAIChatProvider,
     ProviderKind.ANTHROPIC: AnthropicProvider,
-    ProviderKind.STORMY: StormyProvider,
 }
 
 
@@ -291,6 +348,8 @@ def create_provider(
     transport: Transport | None = None,
 ) -> LlmProvider:
     """Build the provider for a configuration, reading its API key from the environment."""
+    if config.provider == ProviderKind.BEDROCK:
+        return BedrockProvider(config, environ)
     factory = PROVIDER_FACTORIES.get(config.provider)
     if factory is None:
         raise ModelConfigError(f"No provider implementation for '{config.provider}'.")

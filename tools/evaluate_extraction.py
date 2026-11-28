@@ -2,7 +2,7 @@
 
     python -m tools.evaluate_extraction --list
     python -m tools.evaluate_extraction --dataset study_guide_v1 --validate         check the dataset file, run nothing
-    python -m tools.evaluate_extraction --dataset study_guide_v1 --model stormy-claude-haiku-5.5 --types all --relationships
+    python -m tools.evaluate_extraction --dataset study_guide_v1 --model bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0 --types all --relationships
     python -m tools.evaluate_extraction --dataset study_guide_v1 --model MODEL_A --model MODEL_B   compare models
     python -m tools.evaluate_extraction --dataset study_guide_v1 --model MODEL_A --repeat 3        repeatability
     python -m tools.evaluate_extraction --dataset latent_ebm_v1 --stored            evaluate the extractions already stored
@@ -33,6 +33,7 @@ from app.evaluation.dataset import EvaluationDataset, available_datasets, load_d
 from app.evaluation.metrics import Evaluation
 from app.evaluation.report import format_value, render_report, to_json
 from app.evaluation.runner import EvaluationError, evaluate_stored, run_evaluation
+from app.extraction.bedrock import discover_bedrock_models
 from app.extraction.errors import ExtractionError
 from app.extraction.model_config import ModelRegistry
 from app.extraction.settings import ExtractionSettings, load_environment
@@ -178,12 +179,13 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         with session_scope() as session:
             if args.stored:
                 return _run(args, session, None)
+            environ = load_environment() if environ is None else environ
             registry = ModelRegistry.from_file(
                 models_path(settings.extraction_models_file, args.models_file),
                 default_id=settings.extraction_model_id,
                 overrides=settings.extraction_model_overrides,
+                extra_configs=discover_bedrock_models(environ),
             )
-            environ = load_environment() if environ is None else environ
             service = KnowledgeExtractionService(session, registry, ExtractionSettings.from_settings(settings), environ=environ)
             return _run(args, session, service)
     except (EvaluationError, ExtractionRunError, ExtractionError, FileNotFoundError, ValueError) as exc:

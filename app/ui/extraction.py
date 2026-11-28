@@ -7,6 +7,7 @@ import streamlit as st
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.extraction import bedrock
 from app.knowledge.types import KnowledgeType
 from app.repositories.passage_repository import CHAPTER_TYPES, SECTION_TYPES, PassageRepository
 from app.services.errors import ExtractionRunError
@@ -91,6 +92,8 @@ def _render_form(book_id, document_id, models: list[ModelOption], outline, activ
     unavailable = [m for m in models if not m.ready]
 
     st.subheader("New extraction")
+    if bedrock.last_discovery_problem:
+        st.warning(bedrock.last_discovery_problem[:400])
     if not ready:
         st.error("No model is ready to use. See the unavailable models below, or the README section on configuring the LLM provider.")
     else:
@@ -102,6 +105,11 @@ def _render_form(book_id, document_id, models: list[ModelOption], outline, activ
             key="extraction_model",
             help="The model used for every category of this run. It is recorded with every result.",
         )
+        if st.button(
+            "Test model connection", key="extraction_test_model",
+            help="Sends a one-word prompt to the selected model, so a missing permission or a sign-in problem shows up before a run starts.",
+        ):
+            _test_model(st.session_state.get("extraction_model"))
     if unavailable:
         with st.expander(f"Unavailable models ({len(unavailable)})"):
             for option in unavailable:
@@ -151,6 +159,21 @@ def _render_form(book_id, document_id, models: list[ModelOption], outline, activ
     )
     if clicked:
         _start(scope_args, categories, kwargs)
+
+
+def _test_model(model_id: str) -> None:
+    with st.spinner(f"Contacting {model_id}..."):
+        try:
+            with session_scope() as session:
+                ok, detail = _service(session).test_model(model_id)
+        except SQLAlchemyError:
+            logger.exception("Could not test the model")
+            st.error("Could not test the model. Check the database connection.")
+            return
+    if ok:
+        st.success(f"{model_id} is reachable: {detail}")
+    else:
+        st.error(f"{model_id} could not be used: {detail}")
 
 
 def _choose_node(document_id, outline, scope_label: str) -> uuid.UUID | None:

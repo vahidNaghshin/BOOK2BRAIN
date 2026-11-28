@@ -34,7 +34,7 @@ class ProviderKind(enum.StrEnum):
     OPENAI = "openai"
     OLLAMA = "ollama"
     ANTHROPIC = "anthropic"
-    STORMY = "stormy"
+    BEDROCK = "bedrock"  # AWS Bedrock; authenticates with an AWS profile, not an API key
     OPENAI_COMPATIBLE = "openai_compatible"  # any server that speaks the OpenAI chat-completions API
 
 
@@ -48,7 +48,6 @@ _DEFAULT_BASE_URLS = {
     ProviderKind.OPENAI: "https://api.openai.com/v1",
     ProviderKind.OLLAMA: "http://localhost:11434/v1",
     ProviderKind.ANTHROPIC: "https://api.anthropic.com",
-    ProviderKind.STORMY: "https://stormy-api.dolby.net",
 }
 
 
@@ -111,9 +110,9 @@ class LlmModelConfig(BaseModel):
             raise ValueError("provider 'openai_compatible' requires base_url")
         if self.deployment == DeploymentType.LOCAL and not (self.base_url or self.provider == ProviderKind.OLLAMA):
             raise ValueError("a local model needs base_url (the address of the local service)")
-        if self.deployment == DeploymentType.HOSTED and not self.api_key_env:
+        if self.deployment == DeploymentType.HOSTED and not self.api_key_env and self.provider != ProviderKind.BEDROCK:
             raise ValueError("a hosted model needs api_key_env (the environment variable holding its API key)")
-        if self.provider in (ProviderKind.ANTHROPIC, ProviderKind.STORMY):
+        if self.provider in (ProviderKind.ANTHROPIC, ProviderKind.BEDROCK):
             if self.structured_output != StructuredOutputMode.NONE:
                 raise ValueError(f"provider '{self.provider}' has no JSON mode here; use structured_output 'none'")
             if self.deployment != DeploymentType.HOSTED:
@@ -124,7 +123,7 @@ class LlmModelConfig(BaseModel):
 
     @property
     def resolved_base_url(self) -> str:
-        return self.base_url or _DEFAULT_BASE_URLS[self.provider]
+        return self.base_url or _DEFAULT_BASE_URLS[self.provider]  # not used by Bedrock (boto3 picks the endpoint)
 
     def generation_parameters(self) -> dict[str, Any]:
         """The generation parameters this configuration sends, as recorded in execution metadata."""
@@ -155,6 +154,10 @@ class LlmModelConfig(BaseModel):
         """Raise ModelConfigError unless extraction with this model can start."""
         if not self.active:
             raise ModelConfigError(f"Model configuration '{self.id}' is inactive.")
+        if self.provider == ProviderKind.BEDROCK:
+            if not (environ if environ is not None else os.environ).get("AWS_PROFILE", "").strip():
+                raise ModelConfigError(f"Model '{self.id}' needs an AWS profile: set the environment variable AWS_PROFILE.")
+            return
         self.read_api_key(environ)
 
 
@@ -180,8 +183,13 @@ class ModelRegistry:
 
     @classmethod
     def from_file(
-        cls, path: Path, default_id: str | None = None, overrides: Mapping[str, str] | None = None
+        cls,
+        path: Path,
+        default_id: str | None = None,
+        overrides: Mapping[str, str] | None = None,
+        extra_configs: Iterable[LlmModelConfig] = (),
     ) -> ModelRegistry:
+        """Load the models file; `extra_configs` (e.g. models discovered from Bedrock) are added after them."""
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
         except FileNotFoundError as exc:
@@ -199,7 +207,7 @@ class ModelRegistry:
                 label = entry.get("id", f"#{index + 1}") if isinstance(entry, dict) else f"#{index + 1}"
                 details = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'config'}: {e['msg']}" for e in exc.errors())
                 raise ModelConfigError(f"Invalid model configuration '{label}': {details}") from exc
-        return cls(configs, default_id, overrides)
+        return cls([*configs, *extra_configs], default_id, overrides)
 
     def select(self, model_id: str) -> ModelRegistry:
         """A copy of this registry using another default model (category overrides are kept)."""

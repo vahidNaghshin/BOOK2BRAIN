@@ -358,25 +358,25 @@ unit = result.items[0].to_unit_create(book_id, document_id)   # the Day 1 schema
 
 ### Configuring the LLM provider
 
-1. **Define models** in `config/llm_models.json` (path: `EXTRACTION_MODELS_FILE`). One entry per model: `id`, `provider` (`ollama`, `openai`, `anthropic`, `stormy` or `openai_compatible`), `model`, `deployment` (`local` or `hosted`), `base_url` (local and compatible servers), `context_window`, `temperature`, `max_output_tokens`, `structured_output` (`json_schema`, `json_mode` or `none`), `supports_temperature`, `extra_params`, `unsupported_params`, `timeout_seconds`, optional prices for cost estimates, and `active`. The file ships with a local Ollama model, an OpenAI model and an inactive Anthropic model as examples.
+1. **Define models** in `config/llm_models.json` (path: `EXTRACTION_MODELS_FILE`). One entry per model: `id`, `provider` (`ollama`, `openai`, `anthropic`, `bedrock` or `openai_compatible`), `model`, `deployment` (`local` or `hosted`), `base_url` (local and compatible servers), `context_window`, `temperature`, `max_output_tokens`, `structured_output` (`json_schema`, `json_mode` or `none`), `supports_temperature`, `extra_params`, `unsupported_params`, `timeout_seconds`, optional prices for cost estimates, and `active`. The file ships with a local Ollama model, an OpenAI model and an inactive Anthropic model as examples.
 2. **Select the model** with `EXTRACTION_MODEL_ID=<id>`. Use `EXTRACTION_MODEL_OVERRIDES={"equation":"<other id>"}` to give a category its own model. Nothing is sent anywhere until a model is selected.
 3. **Provide the API key through the environment only.** A hosted entry names the variable (`"api_key_env": "OPENAI_API_KEY"`); put the value in your shell or in `.env` (which is git-ignored). Keys are never written to configuration files, the database, logs or results, and a configuration whose `api_key_env` is not a variable name (for example a pasted key) is rejected.
 4. Optional: `EXTRACTION_MAX_RETRIES` (default 2), `EXTRACTION_RETRY_BACKOFF_SECONDS`, `EXTRACTION_MAX_BACKOFF_SECONDS`, `EXTRACTION_RAW_RESPONSE_MAX_CHARS`, `EXTRACTION_PROMPT_VERSIONS={"concept":"1.0.0"}`.
 
-**Switching and testing models.** The shipped file lists the Stormy models (Claude Sonnet/Haiku/Opus 5.5, Llama 3.3 70B, GPT-6 Luna, Pixtral Large, Palmyra X5; the image model is inactive). Put the PAT in `.env` as `STORMY_API_TOKEN=...` (git-ignored), then:
+**Switching and testing models.** **AWS Bedrock models are discovered, not listed in the file.** Set `AWS_PROFILE` in `.env` (and optionally `SSO_ROLE`, and `AWS_REGION`, default `us-west-2`), sign in with `aws sso login --profile <name>`, and every text model Bedrock offers for that profile and region appears in the **Model** menu of the extraction screen (ids look like `bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0`). The list is fetched with `list_foundation_models` (models that need a cross-region inference profile use it) and cached for ten minutes; the chosen model is called through the Bedrock Converse API. Then:
 
 ```bash
 python -m app.extraction.check                              # list models and whether each is ready
-python -m app.extraction.check --model stormy-claude-haiku-5.5            # test one connection
-python -m app.extraction.check --model stormy-claude-haiku-5.5 --extract  # plus a sample extraction
+python -m app.extraction.check --model bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0            # test one connection
+python -m app.extraction.check --model bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0 --extract  # plus a sample extraction
 python -m app.extraction.check --all                        # test every ready model
 ```
 
-To switch the model used by extraction, change `EXTRACTION_MODEL_ID` (for example `stormy-claude-sonnet-5.5`), or in code use `registry.select("<id>")`, which returns a registry using another model. The context windows in the file are assumptions; adjust them to the real limits.
+To switch the model used by extraction, change `EXTRACTION_MODEL_ID` (for example `bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0`), or in code use `registry.select("<id>")`, which returns a registry using another model. The context windows in the file are assumptions; adjust them to the real limits.
 
 `service.check_ready(category)` validates the selected model (exists, active, credentials present) before a run; `extract` reports an invalid configuration as a failed result rather than raising.
 
-**Model capabilities are configuration, not assumption.** `json_schema` and `json_mode` use the provider's structured output; `none` relies on the prompt. Either way the response is parsed and validated here. `anthropic` and `stormy` have no JSON mode here, so they must use `none`. The `stormy` provider posts to `https://stormy-api.dolby.net/api/v1/messages/` with the PAT from the variable named in `api_key_env` (use `STORMY_API_TOKEN`); that API takes no system prompt or generation parameters, so the system prompt is prepended to the input and `temperature`/`max_output_tokens` are not sent. Models that reject a temperature set `supports_temperature: false`; parameters a model does not accept are listed in `unsupported_params` and not sent. If the prompt does not fit `context_window` minus `max_output_tokens`, context passages are dropped (furthest first) and recorded; if the target passage alone does not fit, the extraction fails with `context_window_exceeded`. A new provider is one class in `app/extraction/providers.py` plus an entry in `PROVIDER_FACTORIES`.
+**Model capabilities are configuration, not assumption.** `json_schema` and `json_mode` use the provider's structured output; `none` relies on the prompt. Either way the response is parsed and validated here. `anthropic` and `bedrock` have no JSON mode here, so they must use `none`. The `bedrock` provider authenticates with the AWS profile (no `api_key_env`) and sends the system prompt, `temperature` and `max_output_tokens` through the Converse API. Models that reject a temperature set `supports_temperature: false`; parameters a model does not accept are listed in `unsupported_params` and not sent. If the prompt does not fit `context_window` minus `max_output_tokens`, context passages are dropped (furthest first) and recorded; if the target passage alone does not fit, the extraction fails with `context_window_exceeded`. A new provider is one class in `app/extraction/providers.py` plus an entry in `PROVIDER_FACTORIES`.
 
 ### Running extraction on a book (Day 3 pipeline)
 
@@ -398,7 +398,7 @@ Apply the migrations first (`alembic upgrade head`). The pipeline is `KnowledgeE
 service = create_extraction_service(session)               # models file, default model and .env credentials
 service.available_models()                                  # id, provider, deployment, active, ready, reason
 service.extract_book(book_id, ["concept", "method"])        # also extract_chapter(node_id, ...), extract_section(node_id, ...)
-run_id = service.create_run(scope, categories, model_id="stormy-claude-haiku-5.5")   # validate and record, then
+run_id = service.create_run(scope, categories, model_id="bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0")   # validate and record, then
 status = service.execute_run(run_id, progress=callback)     # run it (the screen does this on a worker thread)
 service.get_run_status(run_id)                              # RunStatus: status, progress, counts, model, error
 service.list_runs(book_id); service.cancel_run(run_id)
@@ -422,7 +422,7 @@ service.get_book_knowledge(book_id, knowledge_type="concept", run_id=run_id)
 ```bash
 python -m tools.extract_knowledge                                  # books, passage and unit counts, models
 python -m tools.extract_knowledge --book "Latent" --outline        # chapters and sections with ids and passage counts
-python -m tools.extract_knowledge --book "Latent" --model stormy-claude-haiku-5.5 --types concept,principle --limit 3
+python -m tools.extract_knowledge --book "Latent" --model bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0 --types concept,principle --limit 3
 python -m tools.extract_knowledge --chapter <node id> --types all --yes
 python -m tools.extract_knowledge --section <node id> --types equation --dry-run    # call the model, store nothing
 python -m tools.extract_knowledge --book "Latent" --runs           # recent runs; --status <run id> for one
@@ -494,7 +494,7 @@ Each reference unit lists acceptable names, the key facts it must carry (alterna
 python -m tools.evaluate_extraction --list
 python -m tools.evaluate_extraction --dataset study_guide_v1 --validate            # check a dataset, run nothing
 python -m tools.evaluate_extraction --dataset latent_ebm_v1 --stored               # measure the extractions already stored (read only)
-python -m tools.evaluate_extraction --dataset study_guide_v1 --model stormy-claude-haiku-5.5 --types all --relationships
+python -m tools.evaluate_extraction --dataset study_guide_v1 --model bedrock-us.anthropic.claude-3-5-sonnet-20241022-v2-0 --types all --relationships
 python -m tools.evaluate_extraction --dataset study_guide_v1 --model MODEL_A --model MODEL_B    # compare models on identical passages
 python -m tools.evaluate_extraction --dataset study_guide_v1 --model MODEL_A --repeat 3         # repeatability
 ```

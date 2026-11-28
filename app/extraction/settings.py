@@ -10,6 +10,7 @@ from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import PROJECT_ROOT, Settings
+from app.extraction.bedrock import discover_bedrock_models
 from app.extraction.model_config import ModelRegistry
 
 
@@ -54,13 +55,14 @@ class ExtractionSettings(BaseModel):
         )
 
 
-def load_model_registry(settings: Settings) -> ModelRegistry:
-    """Build the model registry from the application settings."""
+def load_model_registry(settings: Settings, environ: Mapping[str, str] | None = None) -> ModelRegistry:
+    """Build the model registry from the application settings: the models file plus the AWS Bedrock models on offer."""
     path = Path(settings.extraction_models_file)
     return ModelRegistry.from_file(
         path if path.is_absolute() else PROJECT_ROOT / path,
         default_id=settings.extraction_model_id,
         overrides=settings.extraction_model_overrides,
+        extra_configs=discover_bedrock_models(load_environment() if environ is None else environ),
     )
 
 

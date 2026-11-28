@@ -144,6 +144,26 @@ def test_without_any_ready_model_the_screen_says_so_and_cannot_start(ui):
     assert at.button(key="extraction_start").disabled
 
 
+def test_the_selected_model_can_be_tested_before_a_run(ui, monkeypatch):
+    tested = []
+    outcomes = iter([(True, "0.3s, reply='pong'"), (False, "ProviderAuthError: AccessDeniedException")])
+
+    def fake_connection(config, environ, provider=None):
+        tested.append(config.id)
+        return next(outcomes)
+
+    monkeypatch.setattr("app.services.knowledge_extraction_service.check_connection", fake_connection)
+    at, runner = ui(environ={"TEST_LLM_KEY": "k"})
+    assert not any(s.value.endswith("pong'") for s in at.success)  # nothing is sent until asked
+    at.button(key="extraction_test_model").click().run()
+    assert tested == ["local-test"] and any("local-test is reachable" in s.value and "pong" in s.value for s in at.success)
+    at.selectbox(key="extraction_model").set_value("hosted-test").run()
+    at.button(key="extraction_test_model").click().run()
+    assert tested == ["local-test", "hosted-test"]
+    assert any("hosted-test could not be used" in e.value and "AccessDeniedException" in e.value for e in at.error)
+    assert runner.started == []  # testing never starts a run
+
+
 def test_a_book_without_processed_documents_gets_a_hint(session, settings, engine, storage, monkeypatch):
     patch_ui(monkeypatch, engine, settings, storage)
     at = AppTest.from_function(extraction_app, default_timeout=30)
