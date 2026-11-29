@@ -66,12 +66,20 @@ class ExtractionJobRunner:
             info = service.get_resume_info(run_id)
             if not info.can_resume and not (takeover and info.status == "processing"):
                 raise ExtractionRunError(info.reason or "The run cannot be resumed.")
-        self._executor.submit(self._execute, run_id, takeover)
+        self._executor.submit(self._execute, run_id, takeover, True)
 
-    def _execute(self, run_id: uuid.UUID, takeover: bool = False) -> None:
+    def _execute(self, run_id: uuid.UUID, takeover: bool = False, resumed: bool = False) -> None:
         try:
             with self._session_factory() as session:
-                self._service_factory(session).execute_run(run_id, takeover=takeover)
+                service = self._service_factory(session)
+                if not resumed:
+                    # A new run waits in the queue as "pending". If it is anything else by now (cancelled
+                    # while it waited, usually), the user no longer wants it: do not spend model calls on it.
+                    status = service.get_run_status(run_id).run.status
+                    if status != "pending":
+                        logger.info("Extraction run %s is '%s' and was not started", run_id, status)
+                        return
+                service.execute_run(run_id, takeover=takeover)
         except Exception:
             logger.exception("Background extraction run %s crashed", run_id)
 

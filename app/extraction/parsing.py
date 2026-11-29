@@ -158,7 +158,12 @@ def parse_response(raw: str, knowledge_type: KnowledgeType) -> ParsedResponse:
         except ValidationError as exc:
             result.issues.extend(_from_pydantic(exc, f"{prefix}.content", index))
             continue
-        result.items.append(_build_item(raw_item, content))
+        try:
+            result.items.append(_build_item(raw_item, content))
+        except ValidationError as exc:
+            # The envelope allows more than the stored models do (e.g. a quote or note that is too long):
+            # report it like any other invalid field, so the answer is corrected instead of the passage failing.
+            result.issues.extend(_from_pydantic(exc, prefix, index))
     if result.has_errors:
         result.items = []  # all-or-nothing: a partly valid answer is corrected as a whole, not trusted piecemeal
     return result
@@ -170,7 +175,11 @@ def _build_item(raw: _RawItem, content: Any) -> ExtractedKnowledge:
     if isinstance(content, EquationContent) and content.is_incomplete and not uncertain:
         uncertain = True
         notes = content.status_notes or f"Equation is incomplete (extraction: {content.extraction_status})."
-    sources = [SourceReference(passage_id=s.passage_id, role=s.role, quote=s.quote or None) for s in raw.sources]
+    # A blank quote is no quote: the model had nothing to cite, which the source checks report.
+    sources = [
+        SourceReference(passage_id=s.passage_id, role=s.role, quote=s.quote if s.quote and s.quote.strip() else None)
+        for s in raw.sources
+    ]
     primary_seen = False
     for position, source in enumerate(sources):  # the schema allows at most one primary source
         if source.role == SourceRole.PRIMARY:

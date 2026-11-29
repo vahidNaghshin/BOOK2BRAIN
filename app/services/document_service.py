@@ -21,6 +21,7 @@ from app.services.errors import (
     UploadError,
     UploadFailedError,
 )
+from app.services.knowledge_impact import KnowledgeImpact, knowledge_impact
 from app.services.file_validation import (
     check_declared_mime_type,
     detect_format,
@@ -132,14 +133,20 @@ class DocumentService:
             book_created=book_created,
         )
 
-    def delete_document(self, document_id: uuid.UUID) -> bool:
-        """Delete a document with everything derived from it (blocks, equations, structure,
-        passages) and its stored files. A book left with no documents is deleted too.
+    def deletion_impact(self, document_id: uuid.UUID) -> KnowledgeImpact:
+        """The extracted knowledge that deleting this document would remove."""
+        return knowledge_impact(self.session, document_id)
 
-        Returns True when the book was deleted as well. A document that is being processed
-        cannot be deleted. Database rows go first, in one transaction; files are removed after
-        it commits, and a file that cannot be removed is logged (it is then an orphan, not a
-        reason to keep the record).
+    def delete_document(self, document_id: uuid.UUID) -> bool:
+        """Delete a document with everything derived from it and its stored files: blocks, equations,
+        structure and passages, and also every knowledge unit extracted from it with its relationships,
+        review flags and review decisions (`deletion_impact` says how much that is). A book left with
+        no documents is deleted too.
+
+        Returns True when the book was deleted as well. A document that is being processed, or whose
+        book has an extraction run in progress, cannot be deleted. Database rows go first, in one
+        transaction; files are removed after it commits, and a file that cannot be removed is logged
+        (it is then an orphan, not a reason to keep the record).
         """
         document = self.documents.get(document_id)
         if document is None:
@@ -151,6 +158,14 @@ class DocumentService:
             raise ProcessingNotAllowedError(
                 "This document is being processed and cannot be deleted until that finishes."
             )
+        impact = knowledge_impact(self.session, document_id)
+        if impact.extraction_active:
+            raise ProcessingNotAllowedError(
+                "Knowledge is being extracted from this book right now. Wait for the extraction run "
+                "to finish, or cancel it, before deleting the document."
+            )
+        if impact.has_knowledge:
+            logger.warning("Deleting document %s removes %s", document_id, impact.describe_units())
 
         keys = [document.file_path, *EquationRepository(self.session).crop_references(document_id)]
         book_id = document.book_id

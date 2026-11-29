@@ -59,6 +59,15 @@ class StructureNotAllowedError(StructureServiceError):
     """The document is not in a state that allows structure detection (it must be processed)."""
 
 
+class KnowledgeAtRiskError(StructureNotAllowedError):
+    """Replacing the passages would remove the source links of extracted knowledge, and the caller
+    did not say that this is intended. `impact` (app.services.knowledge_impact) says what is at stake."""
+
+    def __init__(self, message: str, impact=None) -> None:
+        super().__init__(message)
+        self.impact = impact
+
+
 class ExtractionRunError(Exception):
     """A knowledge extraction run could not be started or continued. The message is safe to show to users."""
 

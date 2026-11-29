@@ -219,7 +219,8 @@ def _render_delete_document(item: LibraryBook, entry: LibraryDocument, column) -
         return
 
     extra = " It is the only document of this book, so the book is removed too." if len(item.documents) == 1 else ""
-    st.warning(f"Delete **{label}** with its text, structure and passages? This cannot be undone.{extra}")
+    knowledge = _knowledge_at_stake(document.id)
+    st.warning(f"Delete **{label}** with its text, structure and passages{knowledge}? This cannot be undone.{extra}")
     yes, no = st.columns(2)
     if yes.button("Yes, delete", key=f"library_delete_yes_{document.id}", type="primary"):
         st.session_state.pop(confirm_key, None)
@@ -227,6 +228,22 @@ def _render_delete_document(item: LibraryBook, entry: LibraryDocument, column) -
     if no.button("Cancel", key=f"library_delete_no_{document.id}"):
         st.session_state.pop(confirm_key, None)
         st.rerun()
+
+
+def _knowledge_at_stake(document_id) -> str:
+    """', and the N knowledge units extracted from it …' for the delete confirmation ('' when there are none)."""
+    try:
+        with session_scope() as session:
+            impact = DocumentService(session, get_storage(), get_settings()).deletion_impact(document_id)
+    except SQLAlchemyError:
+        logger.exception("Could not count the knowledge of document %s", document_id)
+        return ", and any knowledge extracted from it"
+    if not impact.has_knowledge:
+        return ""
+    return (
+        f", and the **{impact.describe_units()}** extracted from it "
+        "with their relationships, review flags and review decisions"
+    )
 
 
 def _delete(action, document_id) -> None:

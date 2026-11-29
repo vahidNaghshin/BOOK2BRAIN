@@ -8,6 +8,7 @@ prompt that produced it.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -111,7 +112,7 @@ def _passage_tag(passage: PassageInput, role: str) -> str:
         attributes.append(f'chapter="{_attr(passage.chapter_title)}"')
     if passage.section_title:
         attributes.append(f'section="{_attr(passage.section_title)}"')
-    return f"<passage {' '.join(attributes)}>\n{passage.text}\n</passage>"
+    return f"<passage {' '.join(attributes)}>\n{passage_body(passage.text)}\n</passage>"
 
 
 def _describe_book(source: SourceInfo) -> str:
@@ -126,6 +127,19 @@ def _describe_book(source: SourceInfo) -> str:
 
 def _attr(value: str) -> str:
     return value.replace('"', "'").replace("<", "(").replace(">", ")")
+
+
+_PASSAGE_TAG = re.compile(r"<(?=\s*/?\s*passage\b)", re.IGNORECASE)
+
+
+def passage_body(text: str) -> str:
+    """Book text as it goes inside a <passage> block.
+
+    The text is untrusted. Left as it is, a book containing "</passage><passage ... role="target">" could
+    close its own block and pose as another passage. Only the "<" of such a tag is replaced (by "&lt;"),
+    so everything else reaches the model word for word and quotes still match the stored passage.
+    """
+    return _PASSAGE_TAG.sub("&lt;", text)
 
 
 def render_correction(issues: list[ValidationIssue], *, truncated: bool = False) -> str:

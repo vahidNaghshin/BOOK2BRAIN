@@ -166,7 +166,8 @@ class EquationService:
             try:
                 image = Image.open(BytesIO(extracted.images[equation.id])).convert("RGB")
                 recognized = self.math_ocr.recognize(image)  # type: ignore[union-attr]
-            except (MathOcrError, OSError) as exc:
+            except (MathOcrError, OSError, ValueError, Image.DecompressionBombError) as exc:
+                # One unreadable or oversized image must not cost the book its other equations.
                 report.failed += 1
                 equation.validation_status = ValidationStatus.INVALID
                 equation.validation_warnings.append(f"Math OCR failed on this image: {exc}")

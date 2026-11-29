@@ -21,9 +21,11 @@ from app.schemas import (
 )
 from app.services.errors import (
     DocumentNotFoundError,
+    KnowledgeAtRiskError,
     StructureNotAllowedError,
     StructureServiceError,
 )
+from app.services.knowledge_impact import KnowledgeImpact, knowledge_impact
 from app.structure.detector import StructureDetector
 from app.structure.llm import HeadingClassifier, LlmUnavailableError, classifier_from_settings
 from app.structure.models import (
@@ -152,6 +154,10 @@ class StructureService:
     def count_passages(self, document_id: uuid.UUID, node_ids: list[uuid.UUID] | None = None) -> int:
         return self.repo.count_passages(document_id, node_ids)
 
+    def knowledge_impact(self, document_id: uuid.UUID) -> KnowledgeImpact:
+        """The extracted knowledge that replacing this document's passages would affect."""
+        return knowledge_impact(self.session, document_id)
+
     # -- commands ------------------------------------------------------------------------
 
     def detect_structure(
@@ -161,15 +167,21 @@ class StructureService:
         *,
         on_stage: Callable[[str], None] | None = None,
         require_completed: bool = True,
+        allow_knowledge_loss: bool = False,
     ) -> StructureAnalysisRead:
         """(Re)build nodes, paragraphs and passages from the stored text of a processed document.
 
         `on_stage` is told which stage is starting (structural_detection, paragraph_identification,
         passage_segmentation, persistence). The processing pipeline passes `require_completed=False`
         because it runs this while the document is still "processing".
+
+        Replacing the passages removes the source links of any knowledge extracted from them. That is
+        refused (KnowledgeAtRiskError) unless `allow_knowledge_loss` is set, and always refused while
+        an extraction run of the book is active.
         """
         notify = on_stage or (lambda _stage: None)
         document = self._lock_processed_document(document_id, require_completed=require_completed)
+        self._guard_knowledge(document_id, allow_knowledge_loss, "Detecting the structure again")
         run = self.repo.latest_text_run(document_id)
         config = config or self.default_config()
         try:
@@ -226,10 +238,19 @@ class StructureService:
         return self._read_analysis(self.repo.get_analysis(document_id))
 
     def regenerate_passages(
-        self, document_id: uuid.UUID, config: SegmentationConfig | None = None
+        self,
+        document_id: uuid.UUID,
+        config: SegmentationConfig | None = None,
+        *,
+        allow_knowledge_loss: bool = False,
     ) -> StructureAnalysisRead:
-        """Rebuild only the passages (e.g. after changing sizes). Structure is not detected again."""
+        """Rebuild only the passages (e.g. after changing sizes). Structure is not detected again.
+
+        Guarded like `detect_structure`: refused when extracted knowledge would lose its source
+        links, unless `allow_knowledge_loss` is set.
+        """
         document = self._lock_processed_document(document_id)
+        self._guard_knowledge(document_id, allow_knowledge_loss, "Regenerating the passages")
         analysis = self.repo.get_analysis(document_id)
         if analysis is None or analysis.structure_status != StructureStatus.COMPLETED.value:
             self.session.rollback()
@@ -283,6 +304,29 @@ class StructureService:
                 "The document must be processed (text extracted) before its structure can be detected."
             )
         return document
+
+    def _guard_knowledge(self, document_id: uuid.UUID, allow_loss: bool, action: str) -> None:
+        """Refuse to replace passages that extracted knowledge still points at. Releases the row lock."""
+        impact = knowledge_impact(self.session, document_id)
+        if impact.extraction_active:
+            self.session.rollback()
+            raise StructureNotAllowedError(
+                "Knowledge is being extracted from this book right now. Wait for the extraction run "
+                "to finish, or cancel it, before changing the structure or the passages."
+            )
+        if impact.has_source_links and not allow_loss:
+            self.session.rollback()
+            raise KnowledgeAtRiskError(
+                f"{action} would replace the passages that {impact.describe_links()} cite as their source. "
+                "Their quotes, positions and source checks would be removed and cannot be restored. "
+                "Confirm that this is intended to continue.",
+                impact,
+            )
+        if impact.has_source_links:
+            logger.warning(
+                "%s for document %s removes %d source links of %s",
+                action, document_id, impact.source_links, impact.describe_links(),
+            )
 
     def _classifier(self) -> tuple[HeadingClassifier | None, list[ValidationIssue]]:
         if self.classifier is not None:

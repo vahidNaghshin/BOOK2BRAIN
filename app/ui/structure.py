@@ -19,6 +19,7 @@ from app.schemas import (
     StructureOverview,
 )
 from app.services.errors import ProcessingServiceError
+from app.services.knowledge_impact import KnowledgeImpact
 from app.services.structure_service import StructureService
 from app.structure.segmentation import SegmentationConfig
 from app.structure.tree import ancestor_ids, default_expanded, descendant_ids, visible_rows
@@ -48,9 +49,10 @@ _TOC_STYLE = (
 
 
 
-def _load_overview(document_id: uuid.UUID) -> StructureOverview:
+def _load_overview(document_id: uuid.UUID) -> tuple[StructureOverview, KnowledgeImpact]:
     with session_scope() as session:
-        return StructureService(session, get_settings()).get_overview(document_id)
+        service = StructureService(session, get_settings())
+        return service.get_overview(document_id), service.knowledge_impact(document_id)
 
 
 def render_structure_page() -> None:
@@ -74,7 +76,7 @@ def render_structure_page() -> None:
         st.success(flash)
 
     try:
-        overview = _load_overview(document.id)
+        overview, impact = _load_overview(document.id)
     except ProcessingServiceError as exc:
         st.error(str(exc))
         return
@@ -88,7 +90,7 @@ def render_structure_page() -> None:
         return
 
     analysis = overview.analysis
-    _render_detect_controls(document, overview)
+    _render_detect_controls(document, overview, impact)
     if analysis is None or analysis.structure_status != "completed":
         if analysis and analysis.structure_error:
             st.error(f"The last structure detection failed: {analysis.structure_error}")
@@ -102,7 +104,7 @@ def render_structure_page() -> None:
             "Detect the structure again to bring it up to date."
         )
     _render_summary(overview)
-    _render_passage_controls(document, overview)
+    _render_passage_controls(document, overview, impact)
 
     toc_tab, details_tab, warnings_tab = st.tabs(["Table of contents", "Book details", "Warnings"])
     with toc_tab:
@@ -132,11 +134,42 @@ def _run(action, success: str) -> None:
     st.rerun()
 
 
-def _render_detect_controls(document: DocumentRead, overview: StructureOverview) -> None:
+def _confirm_knowledge_loss(impact: KnowledgeImpact, action: str, key: str) -> bool:
+    """Explain what replacing the passages costs and return whether it may go ahead.
+
+    Nothing to confirm when no knowledge cites the passages. While an extraction run is active the
+    action is not offered at all.
+    """
+    if impact.extraction_active:
+        st.warning(
+            f"Knowledge is being extracted from this book right now, so {action} is not available. "
+            "Wait for the extraction run to finish, or cancel it on the Extraction screen."
+        )
+        return False
+    if not impact.has_source_links:
+        return True
+    st.warning(
+        f"{impact.describe_links().capitalize()} cite the current passages as their source. "
+        f"{action.capitalize()} replaces those passages: the units stay, but their source links "
+        "(quotes, positions in the text and source checks) are removed and cannot be restored, and "
+        "extracting again would store the same knowledge a second time."
+    )
+    return st.checkbox(
+        f"I understand that {impact.describe_links()} will lose their source links", key=key
+    )
+
+
+def _render_detect_controls(document: DocumentRead, overview: StructureOverview, impact: KnowledgeImpact) -> None:
     detected = overview.analysis is not None and overview.analysis.structure_status == "completed"
     label = "Detect structure again" if detected else "Detect structure"
-    if st.button(label, key=f"structure-detect-{document.id}", type="secondary" if detected else "primary"):
-        _run(lambda service: service.detect_structure(document.id), "Structure detected.")
+    allowed = _confirm_knowledge_loss(impact, "detecting the structure again", f"structure-detect-confirm-{document.id}")
+    if st.button(
+        label, key=f"structure-detect-{document.id}", type="secondary" if detected else "primary", disabled=not allowed
+    ):
+        _run(
+            lambda service: service.detect_structure(document.id, allow_knowledge_loss=impact.has_source_links),
+            "Structure detected.",
+        )
     if detected:
         st.caption(
             "Re-detecting replaces the structure, paragraphs and passages of this document. "
@@ -144,7 +177,7 @@ def _render_detect_controls(document: DocumentRead, overview: StructureOverview)
         )
 
 
-def _render_passage_controls(document: DocumentRead, overview: StructureOverview) -> None:
+def _render_passage_controls(document: DocumentRead, overview: StructureOverview, impact: KnowledgeImpact) -> None:
     analysis = overview.analysis
     assert analysis is not None
     stored = analysis.passage_config or get_settings_defaults()
@@ -165,7 +198,8 @@ def _render_passage_controls(document: DocumentRead, overview: StructureOverview
             index=_TOKENIZERS.index(stored.get("tokenizer", "approx")) if stored.get("tokenizer", "approx") in _TOKENIZERS else 0,
             key=f"ps-tokenizer-{key}",
         )
-        if st.button("Regenerate passages", key=f"ps-run-{key}"):
+        allowed = _confirm_knowledge_loss(impact, "regenerating the passages", f"ps-confirm-{key}")
+        if st.button("Regenerate passages", key=f"ps-run-{key}", disabled=not allowed):
             try:
                 config = SegmentationConfig(
                     target_tokens=int(target),
@@ -180,7 +214,12 @@ def _render_passage_controls(document: DocumentRead, overview: StructureOverview
             except ValueError as exc:
                 st.error(str(exc))
             else:
-                _run(lambda service: service.regenerate_passages(document.id, config), "Passages regenerated.")
+                _run(
+                    lambda service: service.regenerate_passages(
+                        document.id, config, allow_knowledge_loss=impact.has_source_links
+                    ),
+                    "Passages regenerated.",
+                )
 
 
 def get_settings_defaults() -> dict:

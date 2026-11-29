@@ -481,7 +481,7 @@ def test_an_interrupted_run_is_recovered_and_can_be_retried(
     stuck_id = service.start(document.id)
     old = utcnow() - timedelta(minutes=settings.processing_stale_minutes + 5)
     session.execute(
-        update(ProcessingRun).where(ProcessingRun.id == stuck_id).values(status=stuck_status, created_at=old, started_at=old)
+        update(ProcessingRun).where(ProcessingRun.id == stuck_id).values(status=stuck_status, created_at=old, started_at=old, updated_at=old)
     )
     session.execute(update(Document).where(Document.id == document.id).values(processing_status=stuck_status))
     session.commit()

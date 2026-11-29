@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 
@@ -70,3 +71,15 @@ def status_label(status: str, stage: str | None = None, *, incomplete: bool = Fa
     if status == "completed":
         return "Completed with warnings (some pages unreadable)" if incomplete else "Completed"
     return status
+
+
+_MARKDOWN_SPECIAL = re.compile(r"([\\`*_{}\[\]()<>#+\-.!|~$:^=&])")
+
+
+def verbatim(text: str) -> str:
+    """Source text made safe to pass to st.markdown: shown as written, never interpreted.
+
+    Book and model text is untrusted and is not Markdown. Unescaped, a "*" or "_" would restyle it, "$"
+    would start a formula, and a link or image in the text would be rendered (and an image fetched).
+    """
+    return _MARKDOWN_SPECIAL.sub(r"\\\1", text)

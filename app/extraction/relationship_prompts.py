@@ -13,6 +13,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.extraction.prompts import passage_body
 from app.extraction.results import PassageInput, SourceInfo
 from app.knowledge.relationships import RELATIONSHIP_RULES
 from app.knowledge.types import KnowledgeType, RelationshipType
@@ -106,10 +107,11 @@ class RelationshipPrompt:
         ]
         parts = []
         if request.source is not None:
-            parts.append(f'The passage comes from the book "{request.source.title}". Background only; not a source to cite.')
+            title = request.source.title.replace('"', "'").replace("<", "(").replace(">", ")")
+            parts.append(f'The passage comes from the book "{title}". Background only; not a source to cite.')
         p = request.passage
         pages = "unknown" if p.page_start is None else str(p.page_start) if p.last_page == p.page_start else f"{p.page_start}-{p.last_page}"
-        parts.append(f'<passage id="{p.id}" pages="{pages}">\n{p.text}\n</passage>')
+        parts.append(f'<passage id="{p.id}" pages="{pages}">\n{passage_body(p.text)}\n</passage>')
         parts.append("Knowledge units:\n" + json.dumps(units, indent=2, ensure_ascii=False))
         return "\n\n".join(parts)
 

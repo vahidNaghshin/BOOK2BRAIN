@@ -10,7 +10,7 @@ from app.knowledge.types import KnowledgeType
 from app.repositories.extraction_repository import ExtractionRepository
 from app.services.errors import InvalidReviewError, KnowledgeNotFoundError
 from app.services.knowledge_service import KnowledgeDetail, KnowledgeFilter, KnowledgeOverview, KnowledgeService, KnowledgeSummary
-from app.ui.formatting import format_timestamp
+from app.ui.formatting import format_timestamp, verbatim
 from app.ui.navigation import goto
 from app.ui.selection import render_document_selector, safe_load_library
 from database.connection import session_scope
@@ -300,7 +300,7 @@ def _render_equation(detail: KnowledgeDetail) -> None:
             for label, text in (("Before", capture.context_before), ("After", capture.context_after), ("Around (stored with the equation)", capture.surrounding_text)):
                 if text:
                     st.markdown(f"**{label}**")
-                    st.markdown(text)
+                    st.markdown(verbatim(text))
 
 
 def _render_relationships(detail: KnowledgeDetail) -> None:
@@ -383,7 +383,7 @@ def _render_sources(detail: KnowledgeDetail) -> None:
         for issue in source.verification_issues:
             st.caption(f"⚠️ {issue.get('message')}")
         if source.quote:
-            st.markdown(f"> {source.quote}")
+            st.markdown("> " + verbatim(source.quote).replace("\n", "\n> "))
             if source.quote_found is True:
                 st.caption("✅ The quote appears in the passage.")
             elif source.quote_found is False:
@@ -392,10 +392,12 @@ def _render_sources(detail: KnowledgeDetail) -> None:
             st.caption("The passage text is no longer available.")
             continue
         with st.expander("Passage text", expanded=source.role == "primary" and not source.quote):
-            text = source.text
-            if source.quote and source.quote in text:
-                text = text.replace(source.quote, f"**{source.quote}**", 1)
-            st.markdown(text)
+            # The passage is shown as written; only the quoted span is marked (bold).
+            if source.quote and source.quote in source.text:
+                before, _, after = source.text.partition(source.quote)
+                st.markdown(f"{verbatim(before)}**{verbatim(source.quote)}**{verbatim(after)}")
+            else:
+                st.markdown(verbatim(source.text))
 
 
 def _render_same_title(detail: KnowledgeDetail) -> None:

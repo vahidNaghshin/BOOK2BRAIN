@@ -11,7 +11,7 @@ from app.services.book_service import BookService
 from app.services.document_processing_service import DocumentProcessingService
 from app.services.errors import ProcessingServiceError
 from app.services.job_runner import ProcessingJobRunner
-from app.ui.navigation import DOCUMENT_KEY
+from app.ui.navigation import DOCUMENT_KEY, SYNC_KEY
 from app.services.storage_service import get_storage
 from app.ui.formatting import STAGE_LABELS, format_size, format_timestamp, stage_label
 from database.connection import session_scope
@@ -61,9 +61,14 @@ def render_processing_page() -> None:
         for book, document in entries
     }
     options = list(labels)
+    # Adopt the document chosen on another screen once (or when nothing valid is selected here); after
+    # that the selectbox is the user's: overwriting it on every run would undo each change they make.
     wanted = st.session_state.get(DOCUMENT_KEY)
-    if wanted in options and st.session_state.get("processing_document") != wanted:
+    adopt = st.session_state.pop(SYNC_KEY, False) or st.session_state.get("processing_document") not in options
+    if adopt and wanted in options:
         st.session_state["processing_document"] = wanted
+    elif st.session_state.get("processing_document") not in options:
+        st.session_state.pop("processing_document", None)
     selected = st.selectbox(
         "Select a document",
         options=options,

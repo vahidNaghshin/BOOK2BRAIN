@@ -235,7 +235,10 @@ class DocumentProcessingService:
                 self._abandon(active, document)
 
     def _is_stale(self, run: ProcessingRun) -> bool:
-        reference = run.started_at or run.created_at
+        """Has the run been silent for too long? Measured from its last update (every stage change and
+        progress report touches the row), not from its start: a long book that is still being worked on
+        is not stale."""
+        reference = run.updated_at or run.started_at or run.created_at
         return utcnow() - reference > timedelta(minutes=self.settings.processing_stale_minutes)
 
     def _abandon(self, run: ProcessingRun, document: Document) -> None:
@@ -499,7 +502,9 @@ class DocumentProcessingService:
         return self._read_run(self._load_run(run_id))
 
     def _equations_stale(self, run: ProcessingRun) -> bool:
-        reference = run.completed_at or run.created_at
+        """Silent for too long, measured from the run's last update. Not from `completed_at`: that is when
+        the *text* was finished, so a later equation extraction would look stale the moment it starts."""
+        reference = run.updated_at or run.completed_at or run.created_at
         return utcnow() - reference > timedelta(minutes=self.settings.processing_stale_minutes)
 
     def _extract_equations(

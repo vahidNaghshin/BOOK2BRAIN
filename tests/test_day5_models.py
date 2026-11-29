@@ -163,7 +163,8 @@ def test_a_stale_interrupted_run_with_saved_text_is_resumed_not_restarted(
     # The app was restarted mid-run: the run looks "processing" for longer than the stale limit.
     run = session.get(ProcessingRun, failed.id)
     run.status = "processing"
-    run.started_at = utcnow() - timedelta(minutes=settings.processing_stale_minutes + 5)
+    # Stale means silent for too long: the last update is what counts, not when the run started.
+    run.started_at = run.updated_at = utcnow() - timedelta(minutes=settings.processing_stale_minutes + 5)
     session.get(type(session.get(ProcessingRun, failed.id).document), document.id).processing_status = "processing"
     session.commit()
 

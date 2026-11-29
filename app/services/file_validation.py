@@ -17,6 +17,10 @@ MAX_FILENAME_LENGTH = 255
 _ZIP_MAGIC = b"PK\x03\x04"
 _PDF_MAGIC = b"%PDF-"
 _PDF_HEADER_WINDOW = 1024
+# Limits on what a ZIP-based document (EPUB, DOCX) declares it will unpack to. A real book is far below
+# both; an archive above either is treated as a decompression bomb and never handed to a parser.
+_MAX_ARCHIVE_MEMBERS = 20_000
+_MAX_ARCHIVE_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 _ZIP_MIME_TYPES = {"application/zip", "application/x-zip-compressed"}
 # Browsers frequently send no type, or a generic one, for .epub files.
 _GENERIC_MIME_TYPES = {"", "application/octet-stream", "binary/octet-stream"}
@@ -111,14 +115,25 @@ def detect_format(file: BinaryIO) -> FileFormat:
     if head.startswith(_ZIP_MAGIC):
         try:
             with zipfile.ZipFile(file) as archive:
-                names = set(archive.namelist())
+                members = archive.infolist()
+                if len(members) > _MAX_ARCHIVE_MEMBERS:
+                    raise InvalidFileError(
+                        f"The file contains {len(members)} entries, more than a document may have "
+                        f"({_MAX_ARCHIVE_MEMBERS}). It was not opened."
+                    )
+                if sum(member.file_size for member in members) > _MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                    raise InvalidFileError(
+                        "The file would unpack to more than "
+                        f"{_MAX_ARCHIVE_UNCOMPRESSED_BYTES // (1024 * 1024)} MB. It was not opened."
+                    )
+                names = {member.filename for member in members}
                 if "mimetype" in names:
                     with archive.open("mimetype") as member:
                         if member.read(64).strip() == b"application/epub+zip":
                             return FileFormat.EPUB
                 if {"[Content_Types].xml", "word/document.xml"} <= names:
                     return FileFormat.DOCX
-        except zipfile.BadZipFile as exc:
+        except (zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
             raise InvalidFileError("The file is a corrupt ZIP-based document.") from exc
         finally:
             file.seek(0)
