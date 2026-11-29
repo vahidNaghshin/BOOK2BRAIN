@@ -86,3 +86,7 @@ class InvalidReviewError(Exception):
 
 class RelationshipError(Exception):
     """A relationship cannot be stored or found. The message is safe to show to users."""
+
+
+class CanonicalError(Exception):
+    """A canonical grouping could not be made or changed."""

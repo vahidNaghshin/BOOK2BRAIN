@@ -1,6 +1,6 @@
 # Phase 3 — Knowledge engineering: plan
 
-Date: 2026-11-29 · Status: **proposal, nothing implemented**
+Date: 2026-11-29 · Status: **steps 1–2 implemented** (see §10); steps 3–8 proposed
 
 Phase 3 turns per-passage knowledge units into a connected library. It covers normalising terms, grouping duplicates, linking ideas across passages and books, flagging contradictions, and semantic retrieval.
 
@@ -133,3 +133,33 @@ Skills, tools and agents (Phase 4+); automatic merging; Neo4j; fine-tuning; chat
 1. **Order against the audit:** run Phase 3 alongside audit steps 2–6 (recommended: the work does not overlap), or finish the audit first.
 2. **Embedding model:** Bedrock Titan Text Embeddings v2 (recommended, uses the existing Bedrock setup) or local Ollama.
 3. **Additional books** for the cross-book pilot.
+
+## 10. Progress
+
+### Steps 1–2 (2026-11-29)
+
+Implemented: `app/knowledge/normalise.py` (keys, Schwartz-Hearst acronym definitions, per-book glossary),
+`database/models/canonical.py` + migration `7c2e4a1b9d30`, `app/services/canonical_service.py`, the **Canonical**
+screen (`app/ui/canonical.py`), tests in `tests/test_knowledge_normalise.py` and `tests/test_canonical.py`.
+
+Differences from §4:
+
+* **One entry per (book, key), whatever the knowledge type.** §3.2 proposed separate entries per type. On the real
+  data most groups are the same idea extracted as concept, principle and method at once (the redundancy the Phase 2
+  evaluation found), so a reviewer needs to see them together. Each member still shows its type.
+* **A separate screen instead of a tab** on the Knowledge screen, which has no tabs; this leaves that screen and its
+  tests untouched.
+* **No `acronym_only` review flag.** Acronyms a book never spells out are listed in the grouping report instead,
+  which avoids changing the review-flag CHECK list.
+* Only parenthetical *acronyms* are ignored in keys; other parentheticals are kept ("(minimization form)" and
+  "(marginalization form)" name different equations).
+
+Result on the development database (migration checked on a `pg_dump` copy first, since the app held connections):
+
+| Book | Units | Entries | Groups of 2+ | Units in them | Acronyms never spelled out |
+|---|---|---|---|---|---|
+| Introduction to Latent Variable EBMs | 456 | 327 | 56 | 185 (41%) | AI, EyeQ, ML, NLLB-200, PDE |
+| Audio-Visual Intelligence survey | 196 | 148 | 28 | 76 (39%) | VQ-VAE |
+
+All memberships are `suggested`; no unit was modified. Two concepts already appear in both books
+(generative adversarial network, convolutional neural network): the first cross-book candidates for step 6.

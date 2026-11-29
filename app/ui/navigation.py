@@ -12,7 +12,7 @@ import uuid
 
 import streamlit as st
 
-SCREENS = ["Library", "Upload", "Structure", "Passages", "Processing", "Equations", "Extraction", "Knowledge", "Graph"]
+SCREENS = ["Library", "Upload", "Structure", "Passages", "Processing", "Equations", "Extraction", "Knowledge", "Canonical", "Graph"]
 _ICONS = {
     "Library": "local_library",
     "Upload": "cloud_upload",
@@ -22,6 +22,7 @@ _ICONS = {
     "Equations": "function",
     "Extraction": "auto_awesome",
     "Knowledge": "psychology",
+    "Canonical": "join_inner",
     "Graph": "hub",
 }
 SCREEN_KEY = "screen"

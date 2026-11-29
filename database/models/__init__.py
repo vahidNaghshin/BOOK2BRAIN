@@ -1,5 +1,6 @@
 from database.models.base import Base
 from database.models.book import Book
+from database.models.canonical import CANONICAL_SCOPES, MATCH_METHODS, MEMBER_DECISIONS, CanonicalEntry, CanonicalMember
 from database.models.document import Document, ProcessingStatus
 from database.models.equation import EQUATION_TYPES, VALIDATION_STATUSES, Equation
 from database.models.extracted_block import BLOCK_TYPES, ExtractedBlock
@@ -59,6 +60,11 @@ from database.models.structure import (
 )
 
 __all__ = [
+    "CANONICAL_SCOPES",
+    "MATCH_METHODS",
+    "MEMBER_DECISIONS",
+    "CanonicalEntry",
+    "CanonicalMember",
     "ATTEMPT_STATUSES",
     "EQUATION_CAPTURE_STATUSES",
     "EXECUTION_KINDS",

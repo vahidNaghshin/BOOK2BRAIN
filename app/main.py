@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from app import __version__
 from app.config import get_settings
 from app.logging_config import configure_logging
+from app.ui.canonical import render_canonical_page
 from app.ui.equations import render_equations_page
 from app.ui.extraction import render_extraction_page
 from app.ui.graph import render_graph_page
@@ -34,6 +35,7 @@ SCREENS = {
     "Equations": render_equations_page,
     "Extraction": render_extraction_page,
     "Knowledge": render_knowledge_page,
+    "Canonical": render_canonical_page,
     "Graph": render_graph_page,
 }
 

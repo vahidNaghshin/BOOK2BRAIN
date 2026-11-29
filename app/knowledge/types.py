@@ -213,3 +213,27 @@ class ValidationOutcome(enum.StrEnum):
     DUPLICATE = "duplicate"
     NEEDS_REVIEW = "needs_review"
     NOT_VALIDATED = "not_validated"  # no answer to validate (the provider failed)
+
+
+class CanonicalScope(enum.StrEnum):
+    # Must match database.models.canonical.CANONICAL_SCOPES (a test enforces this).
+    BOOK = "book"
+    LIBRARY = "library"
+
+
+class MatchMethod(enum.StrEnum):
+    """How a unit was matched to a canonical entry."""
+
+    # Must match database.models.canonical.MATCH_METHODS (a test enforces this).
+    EXACT_KEY = "exact_key"  # same normalised title
+    ALIAS = "alias"  # same title once acronyms are replaced by the long form the book defines
+    EMBEDDING = "embedding"
+    LLM = "llm"
+    MANUAL = "manual"
+
+
+class MemberDecision(enum.StrEnum):
+    # Must match database.models.canonical.MEMBER_DECISIONS (a test enforces this).
+    SUGGESTED = "suggested"
+    CONFIRMED = "confirmed"
+    REJECTED = "rejected"
