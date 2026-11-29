@@ -237,3 +237,17 @@ class MemberDecision(enum.StrEnum):
     SUGGESTED = "suggested"
     CONFIRMED = "confirmed"
     REJECTED = "rejected"
+
+
+class LinkRelation(enum.StrEnum):
+    """How an idea in one book relates to an idea in another. Read as "source <relation> target"."""
+
+    # Must match database.models.canonical.LINK_RELATIONS (a test enforces this).
+    SAME = "same"
+    BROADER = "broader"  # the source is the more general idea
+    NARROWER = "narrower"  # the source is a specific case or part of the target
+    RELATED = "related"
+    DIFFERENT = "different"
+
+    def reversed(self) -> "LinkRelation":
+        return {LinkRelation.BROADER: LinkRelation.NARROWER, LinkRelation.NARROWER: LinkRelation.BROADER}.get(self, self)

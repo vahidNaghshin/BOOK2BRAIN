@@ -120,3 +120,64 @@ class CanonicalMember(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint("(decision = 'suggested') = (decided_at IS NULL)", name="decision_has_time"),
         CheckConstraint("jsonb_typeof(details) = 'object'", name="details_is_object"),
     )
+
+
+# These must match app.knowledge.types (a test enforces it).
+LINK_RELATIONS = ("same", "broader", "narrower", "related", "different")
+
+
+class CanonicalLink(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A judged relation between two book-level entries of *different* books (Phase 3, step 6).
+
+    Read as "source <relation> target": `broader` means the source is the more general idea. Each pair is stored
+    once, with the smaller entry id as the source, so a pair cannot be judged twice in opposite directions.
+    `different` verdicts are kept too, so a pair the model already rejected is not sent again.
+
+    Entries of the same idea across books are the connected components of the non-rejected `same` links; they are
+    computed when read, so they never fall out of step with the links.
+    """
+
+    __tablename__ = "canonical_links"
+
+    source_entry_id: Mapped[uuid.UUID] = mapped_column()
+    source_book_id: Mapped[uuid.UUID] = mapped_column()
+    target_entry_id: Mapped[uuid.UUID] = mapped_column()
+    target_book_id: Mapped[uuid.UUID] = mapped_column()
+    relation: Mapped[str] = mapped_column(String(10))
+    match_method: Mapped[str] = mapped_column(String(20))
+    # Cosine similarity of the two entries' mean unit vectors, when known.
+    similarity: Mapped[float | None] = mapped_column(Float)
+    reason: Mapped[str | None] = mapped_column(Text)
+    # The model and prompt that judged the pair (empty for rule-based links).
+    judged_by_model: Mapped[str | None] = mapped_column(String(200))
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    decision: Mapped[str] = mapped_column(String(10), default="suggested", server_default="suggested")
+    decided_by: Mapped[str | None] = mapped_column(String(200))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["source_entry_id", "source_book_id"],
+            ["canonical_entries.id", "canonical_entries.book_id"],
+            ondelete="CASCADE",
+            name="fk_canonical_links_source_entry",
+        ),
+        ForeignKeyConstraint(
+            ["target_entry_id", "target_book_id"],
+            ["canonical_entries.id", "canonical_entries.book_id"],
+            ondelete="CASCADE",
+            name="fk_canonical_links_target_entry",
+        ),
+        UniqueConstraint("source_entry_id", "target_entry_id", name="uq_canonical_links_pair"),
+        Index("ix_canonical_links_target_entry_id", "target_entry_id"),
+        Index("ix_canonical_links_relation_decision", "relation", "decision"),
+        CheckConstraint("source_entry_id < target_entry_id", name="pair_in_order"),
+        CheckConstraint("source_book_id <> target_book_id", name="across_books"),
+        CheckConstraint(_in_list("relation", LINK_RELATIONS), name="relation_valid"),
+        CheckConstraint(_in_list("match_method", MATCH_METHODS), name="match_method_valid"),
+        CheckConstraint(_in_list("decision", MEMBER_DECISIONS), name="decision_valid"),
+        CheckConstraint("similarity IS NULL OR (similarity >= -1 AND similarity <= 1)", name="similarity_range"),
+        CheckConstraint("(decision = 'suggested') = (decided_at IS NULL)", name="decision_has_time"),
+        CheckConstraint("jsonb_typeof(details) = 'object'", name="details_is_object"),
+    )

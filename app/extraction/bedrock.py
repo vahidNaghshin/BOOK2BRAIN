@@ -96,6 +96,8 @@ SYSTEM_FIELD = "system"
 _omitted: dict[str, set[str]] = {}
 _omitted_lock = threading.Lock()
 _FIELD_REJECTED = re.compile(r"support the [`'\"]?(\w+)[`'\"]? field", re.IGNORECASE)
+# Newer models refuse sampling parameters with "`temperature` is deprecated for this model".
+_FIELD_DEPRECATED = re.compile(r"[`'\"]?(\w+)[`'\"]? is deprecated for this model", re.IGNORECASE)
 _SYSTEM_REJECTED = re.compile(r"(doesn't|does not|not) support.{0,40}system (message|prompt)", re.IGNORECASE)
 _BOTH_REJECTED = re.compile(r"temperature.{0,20}top_?p.{0,60}(both|only one)", re.IGNORECASE)
 _INFERENCE_FIELDS = {"temperature": "temperature", "topp": "topP", "top_p": "topP"}
@@ -123,7 +125,7 @@ def rejected_field(exc: Exception) -> str | None:
         return SYSTEM_FIELD
     if _BOTH_REJECTED.search(message):
         return "topP"
-    found = _FIELD_REJECTED.search(message)
+    found = _FIELD_REJECTED.search(message) or _FIELD_DEPRECATED.search(message)
     return _INFERENCE_FIELDS.get(found.group(1).lower()) if found else None
 
 

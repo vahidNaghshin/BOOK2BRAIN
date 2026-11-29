@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.knowledge.types import MemberDecision
 from app.services.canonical_service import CanonicalisationReport, CanonicalService, EntryView, MemberView
 from app.services.errors import CanonicalError
+from app.services.library_link_service import LibraryLinkService, LinkView
 from app.ui.formatting import format_pages, verbatim
 from app.ui.selection import render_document_selector, safe_load_library
 from app.ui.theme import stat_tiles
@@ -39,8 +40,19 @@ def report_message(report: CanonicalisationReport) -> str:
     return " ".join(parts)
 
 
+WITHIN, ACROSS = "Within a book", "Across books"
+RELATION_LABELS = {
+    "same": "the same idea as", "broader": "broader than", "narrower": "narrower than",
+    "related": "related to", "different": "different from",
+}
+
+
 def render_canonical_page() -> None:
     st.header("Canonical concepts")
+    mode = st.radio("View", [WITHIN, ACROSS], horizontal=True, key="canonical_mode", label_visibility="collapsed")
+    if mode == ACROSS:
+        _render_across_books()
+        return
     st.caption(
         "Knowledge units of one book that name the same idea, found by their titles (case, plurals, hyphens and "
         "the acronyms the book defines are ignored). Each grouping is a suggestion: confirm it or take a unit out. "
@@ -172,4 +184,90 @@ def _decide_entry(entry_id: uuid.UUID, decision: MemberDecision) -> None:
     with session_scope() as session:
         changed = CanonicalService(session).decide_entry(entry_id, decision)
     st.session_state[FLASH_KEY] = f"{changed} units marked as {DECISION_LABELS[decision].lower()}."
+    st.rerun()
+
+
+# -- across books ------------------------------------------------------------------------------------
+
+
+def _render_across_books() -> None:
+    st.caption(
+        "Ideas in different books that may be the same, or one broader than the other. Same names are linked by "
+        "rule; other pairs close in meaning were judged by a model, whose one-line reason is shown. Every link is a "
+        "suggestion until you confirm it. Find new pairs with `python -m tools.link_books`."
+    )
+    if flash := st.session_state.pop(FLASH_KEY, None):
+        st.success(flash)
+    try:
+        with session_scope() as session:
+            service = LibraryLinkService(session)
+            links = service.links()
+            shared = service.shared_ideas()
+    except SQLAlchemyError:
+        logger.exception("Could not load links across books")
+        st.error("Could not load the links. Check the database connection and that migrations have been applied.")
+        return
+    if not links:
+        st.info(
+            "No links between books yet. Group each book first (\"Within a book\"), embed the knowledge "
+            "(`python -m tools.embed_knowledge --all --yes`), then run `python -m tools.link_books`."
+        )
+        return
+
+    counts = {r: sum(link.relation == r for link in links) for r in RELATION_LABELS}
+    stat_tiles(
+        [
+            ("Same idea", counts["same"]),
+            ("Broader / narrower", counts["broader"] + counts["narrower"]),
+            ("Related", counts["related"]),
+            ("Judged different", counts["different"]),
+            ("Open suggestions", sum(link.decision == "suggested" and link.relation != "different" for link in links)),
+        ]
+    )
+    if shared:
+        st.caption(f"{len(shared)} idea(s) are shared by two or more books (same-idea links that are not rejected).")
+
+    columns = st.columns([3, 1.4])
+    relations = columns[0].multiselect(
+        "Relations", list(RELATION_LABELS), default=["same", "broader", "narrower", "related"],
+        format_func=lambda r: r.capitalize(), key="canonical_link_relations",
+    )
+    only_open = columns[1].toggle("Only open suggestions", value=False, key="canonical_link_open")
+    shown = [link for link in links if (not relations or link.relation in relations) and (not only_open or link.decision == "suggested")]
+    if not shown:
+        st.info("No links match.")
+        return
+    for link in shown:
+        _render_link(link)
+
+
+def _render_link(link: LinkView) -> None:
+    with st.container(border=True):
+        text, actions = st.columns([4, 1.3])
+        text.markdown(
+            f"**{verbatim(link.source_label)}** ({verbatim(link.source_book)})  \n"
+            f"is *{RELATION_LABELS[link.relation]}*  \n"
+            f"**{verbatim(link.target_label)}** ({verbatim(link.target_book)})"
+        )
+        how = METHOD_LABELS.get(link.match_method, link.match_method) + (f" ({verbatim(link.model)})" if link.model else "")
+        similarity = f"similarity {link.similarity:.2f} · " if link.similarity is not None else ""
+        text.caption(f"{similarity}found by {how}" + (f" · {verbatim(link.reason)}" if link.reason else ""))
+        actions.markdown(f"*{DECISION_LABELS[link.decision]}*")
+        if link.decision == "suggested":
+            if actions.button("Confirm", key=f"canonical_link_confirm_{link.link_id}", width="stretch"):
+                _decide_link(link.link_id, MemberDecision.CONFIRMED)
+            if actions.button("Reject", key=f"canonical_link_reject_{link.link_id}", width="stretch"):
+                _decide_link(link.link_id, MemberDecision.REJECTED)
+        elif actions.button("Reopen", key=f"canonical_link_reopen_{link.link_id}", width="stretch"):
+            _decide_link(link.link_id, MemberDecision.SUGGESTED)
+
+
+def _decide_link(link_id: uuid.UUID, decision: MemberDecision) -> None:
+    try:
+        with session_scope() as session:
+            LibraryLinkService(session).decide(link_id, decision)
+    except LookupError as exc:
+        st.error(str(exc))
+        return
+    st.session_state[FLASH_KEY] = f"Link marked as {DECISION_LABELS[decision].lower()}."
     st.rerun()

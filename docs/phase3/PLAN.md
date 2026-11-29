@@ -1,6 +1,6 @@
 # Phase 3 — Knowledge engineering: plan
 
-Date: 2026-11-29 · Status: **steps 1–4 implemented** (see §10); steps 5–8 proposed
+Date: 2026-11-29 · Status: **steps 1–4 and 6 implemented** (see §10); step 5 waits for books; steps 7–8 proposed
 
 Phase 3 turns per-passage knowledge units into a connected library. It covers normalising terms, grouping duplicates, linking ideas across passages and books, flagging contradictions, and semantic retrieval.
 
@@ -230,3 +230,47 @@ Observed while testing: the same idea in two books is still two results (the sur
 GANs are results 1 and 2 for "How do GANs work?") until step 6 links them; some hits come from structural text such
 as the EBM book's list of acronyms (Phase 2 limitation 7), and their source can be `invalid`. The
 "Verified sources only" switch hides them.
+
+### Step 6: the same idea across books (2026-11-29)
+
+Implemented: `canonical_links` (migration `9e4a6c3d1f52`), `app/knowledge/pair_judge.py` (prompt `pair-1.1.0`),
+`app/services/library_link_service.py`, `python -m tools.link_books`, the **Across books** view of the Canonical
+screen, tests in `tests/test_library_links.py`.
+
+How it works: each book-level entry gets the normalised mean of its members' unit vectors. Candidates are entries of
+different books among each other's 3 closest with similarity ≥ 0.45, plus every pair with the same name. A same name
+(same key, or one book's acronym for the idea being the other book's name for it) is linked `same` by rule; every
+other candidate is judged by a chat model: `same`, `broader`, `narrower`, `related` or `different`, with a
+one-sentence reason. Every link is a suggestion; `different` verdicts are kept so a pair is paid for once. Ideas
+shared by books are the connected components of non-rejected `same` links, computed when read.
+
+Differences from §4: one link table instead of `library`-scope entries plus a separate `library_relationships`
+table. Links carry the hierarchy (broader/narrower) and the association (related), and shared ideas are derived
+from them, so nothing can fall out of step. The `library` scope of `canonical_entries` stays unused. Contradiction
+detection (§3.6) is not part of this step.
+
+Thresholds: entry vectors (means) are less similar across books than single units, so the 0.75/0.50 bands of step 3
+did not carry over. Only 12 cross-book pairs reach 0.50 and 62 reach 0.40. Every candidate goes to the model
+instead, at 0.45 and the 3 closest per entry, which is cheap at this size.
+
+Result on the two books (Claude Haiku 5.5 on Bedrock, 28 pairs, about 20k input and 9k output tokens):
+
+| Relation | Links | Examples |
+|---|---|---|
+| same | 1 (by name) | GANs ↔ GANs |
+| broader / narrower | 8 | EBM-book "Contrastive methods" *broader than* survey "Multi-Modal Contrastive Learning"; "self-supervised learning (SSL)" *broader than* "Self-Supervised Representation Learning"; "Generating contrastive samples with GANs" *narrower than* GANs |
+| related | 13 | "Self-supervised pretraining" ~ "Self-supervised objectives" |
+| different | 7 | "omni-modal" (many input types) vs "multimodal" (several possible predictions): same word, different meaning |
+
+Two problems found and fixed on the way:
+
+* Bedrock rejects `temperature` for Claude Haiku 5.5 with "`temperature` is deprecated for this model", which the
+  provider's field-refusal handling did not recognise. Every call failed. The handling now recognises this wording
+  (`app/extraction/bedrock.py`); this also affects extraction runs with that model. A run now stops after 5 failures
+  in a row.
+* With prompt `pair-1.0.0` one verdict contradicted its own reason (it said *narrower* while explaining that A was
+  the general idea). Prompt `pair-1.1.0` asks for the reason first and restates the direction rule; on the re-run all
+  eight broader/narrower verdicts agree with their reasons. The 28 links from 1.0.0 were removed before re-judging.
+
+Not measured yet: the precision of the verdicts. That needs a person to confirm or reject the suggestions on the
+screen; the share rejected is the first quality signal for this step.

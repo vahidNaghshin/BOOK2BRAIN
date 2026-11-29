@@ -248,6 +248,16 @@ def test_bedrock_drops_a_field_the_model_refuses_and_remembers_it():
     assert len(again.seen) == 1 and "temperature" not in again.seen[0]["inferenceConfig"]
 
 
+def test_bedrock_drops_a_sampling_parameter_the_model_calls_deprecated():
+    from app.extraction.providers import BedrockProvider
+
+    config = make_config(id="bedrock-deprecated", provider="bedrock", deployment="hosted", structured_output="none", model="us.test.temperature-deprecated")
+    runtime = _RefusingRuntime({"temperature": "The model returned the following errors: `temperature` is deprecated for this model."})
+    response = BedrockProvider(config, {}, runtime).complete(REQUEST)
+    assert response.text == "pong" and response.extra == {"omitted_fields": ["temperature"]}
+    assert "temperature" not in runtime.seen[-1]["inferenceConfig"]
+
+
 def test_bedrock_adapts_to_models_without_system_prompts_or_with_one_sampling_parameter():
     from app.extraction.providers import BedrockProvider
 
