@@ -1,6 +1,6 @@
 # Phase 3 — Knowledge engineering: plan
 
-Date: 2026-11-29 · Status: **steps 1–2 implemented** (see §10); steps 3–8 proposed
+Date: 2026-11-29 · Status: **steps 1–3 implemented** (see §10); steps 4–8 proposed
 
 Phase 3 turns per-passage knowledge units into a connected library. It covers normalising terms, grouping duplicates, linking ideas across passages and books, flagging contradictions, and semantic retrieval.
 
@@ -163,3 +163,38 @@ Result on the development database (migration checked on a `pg_dump` copy first,
 
 All memberships are `suggested`; no unit was modified. Two concepts already appear in both books
 (generative adversarial network, convolutional neural network): the first cross-book candidates for step 6.
+
+### Step 3: embeddings (2026-11-29)
+
+Implemented: `knowledge_unit_embeddings` (migration `8d3f5b2c0e41`), `app/embeddings/providers.py` (Titan Text
+Embeddings v2 through Bedrock `InvokeModel`, 1024 dimensions, normalised, throttling retried),
+`app/services/embedding_service.py` (idempotent `embed_book`, `coverage`, `neighbours`, `nearest`),
+`python -m tools.embed_knowledge`, tests in `tests/test_embeddings.py`.
+
+Differences from §4: the vector column is untyped (several models side by side; the dimension is checked against a
+column) and there is **no HNSW index yet**. An exact scan over a few hundred vectors per book is fast; the index
+(per model, on `embedding::vector(n)`) is added when a library reaches tens of thousands of units. There is no
+button on a screen: embedding runs from the command line, and the search screen of step 4 will show coverage.
+
+Result: all 652 units of both books embedded (`bedrock:amazon.titan-embed-text-v2:0@1024`), no failures.
+The Latent EBM book reported 23,573 input tokens (one unit had been embedded in a one-unit trial first).
+
+What the vectors say about the step 2 groups (cosine similarity, pairs within one book):
+
+| Pairs | n | Median | Spread |
+|---|---|---|---|
+| In the same canonical group | 442 | 0.863 | 10th percentile 0.583, minimum 0.176 |
+| In different groups | 122,408 | 0.100 | 90th percentile 0.263, 99th 0.556, maximum 0.957 |
+
+* The title rules and the vectors agree: grouped units are far more similar than any other pairs.
+* The least similar grouped pairs are the same topic in different roles (the concept "PCA" and a worked PCA
+  example, 0.18): correct as a topic group, and a reason to keep the type visible to the reviewer.
+* The most similar *ungrouped* pairs (0.91–0.96) are the same claim under different titles, mostly an evidence
+  unit restating a principle ("score matching" / "score matching is a regularization technique…"). The title
+  rules cannot catch these; embeddings can (step 6, and within a book as well).
+* Across books: the survey's "Generative Adversarial Networks (GANs)" finds the EBM book's "GAN" (0.79) and its
+  GAN framework (0.76); "self-supervised learning (SSL)" finds "Self-Supervised Representation Learning" (0.59);
+  "Diffusion models" finds nothing above 0.30, correctly, since the EBM book does not cover them.
+
+Provisional thresholds for step 6, to be checked against a labelled sample: ≥ 0.75 strong candidate, 0.50–0.75
+uncertain (sent to the model pair check), < 0.50 not a candidate.
