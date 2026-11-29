@@ -1,0 +1,112 @@
+{
+  "name": "library_v1",
+  "version": 1,
+  "status": "draft",
+  "author": "AI assistant (Claude Opus 5.5), drafted from the extracted titles; not checked against the books",
+  "reviewed_by": null,
+  "notes": "Questions are phrased in a reader's words, avoiding the exact titles, so that they test meaning rather than wording. Before quoting any figure: read each question against the books, correct the relevant items (each item lists alternative names of one idea), add what a reader would also expect, then set status to reviewed and reviewed_by.",
+  "questions": [
+    {
+      "id": "ebm-01",
+      "book": "Latent Variable",
+      "question": "How can the energy a model assigns to an answer be converted into a probability?",
+      "relevant": [["Gibbs-Boltzmann distribution"], ["How to turn energies into probabilities"], ["partition function"]]
+    },
+    {
+      "id": "ebm-02",
+      "book": "Latent Variable",
+      "question": "What stops an energy-based model from giving every input the same low energy during training?",
+      "relevant": [["contrastive methods"], ["regularized methods"], ["energy collapse"]]
+    },
+    {
+      "id": "ebm-03",
+      "book": "Latent Variable",
+      "question": "Which training criterion keeps the variance of each embedding dimension up and decorrelates the dimensions?",
+      "relevant": [["VICReg", "variance-invariance-covariance regularization"]]
+    },
+    {
+      "id": "ebm-04",
+      "book": "Latent Variable",
+      "question": "How could a system plan complex actions over several time scales?",
+      "relevant": [["H-JEPA", "hierarchical joint embedding predictive architecture"], ["hierarchical planning"], ["Planning complex action sequences by decomposing them into sequences of subtasks"]]
+    },
+    {
+      "id": "ebm-05",
+      "book": "Latent Variable",
+      "question": "How can one model give several different plausible predictions for the same input?",
+      "relevant": [["Using latent variables to produce multiple predictions"], ["latent variables"], ["multimodality of predictions"]]
+    },
+    {
+      "id": "ebm-06",
+      "book": "Latent Variable",
+      "question": "What do you get when you marginalise the latent variable out of the energy instead of minimising over it?",
+      "relevant": [["free energy"], ["Inference in latent variable EBMs by minimization or marginalization"]]
+    },
+    {
+      "id": "ebm-07",
+      "book": "Latent Variable",
+      "question": "How does a network learn by reconstructing an input that has been corrupted?",
+      "relevant": [["denoising autoencoder"]]
+    },
+    {
+      "id": "ebm-08",
+      "book": "Latent Variable",
+      "question": "Which loss lowers the energy of a correct pair while raising the energy of a wrong one by a margin?",
+      "relevant": [["pairwise hinge loss"], ["Contrastive methods using the pairwise hinge loss"]]
+    },
+    {
+      "id": "ebm-09",
+      "book": "Latent Variable",
+      "question": "What are the modules of the proposed autonomous intelligent agent architecture?",
+      "relevant": [["world model"], ["configurator module"], ["cost module"], ["perception module"], ["proposed AI architecture"]]
+    },
+    {
+      "id": "ebm-10",
+      "book": "Latent Variable",
+      "question": "Which older neural networks store memories as minima of an energy function?",
+      "relevant": [["Hopfield networks"], ["Boltzmann machine"]]
+    },
+    {
+      "id": "av-01",
+      "book": "Audio-Visual",
+      "question": "How are sound and images aligned in a shared embedding space without labels?",
+      "relevant": [["Multi-Modal Contrastive Learning"], ["Audio-Visual Correspondence and Temporal Synchronization"], ["Self-Supervised Representation Learning"]]
+    },
+    {
+      "id": "av-02",
+      "book": "Audio-Visual",
+      "question": "How is a raw audio waveform turned into a time-frequency picture a network can read?",
+      "relevant": [["Short-Time Fourier Transform", "STFT"], ["spectrogram"], ["log-Mel spectrogram"]]
+    },
+    {
+      "id": "av-03",
+      "book": "Audio-Visual",
+      "question": "How can audio and video be represented as sequences of discrete codes for a language-model-style generator?",
+      "relevant": [["Discrete Token Representations"], ["Audio-visual discrete tokenization"], ["unified multimodal tokenization"]]
+    },
+    {
+      "id": "av-04",
+      "book": "Audio-Visual",
+      "question": "Which kinds of generative model produce sound from video or video from sound?",
+      "relevant": [["Audio-Visual Cross-Modal Generation"], ["Diffusion models"], ["Generative Adversarial Networks"], ["Conditional Audio-Visual Generation"]]
+    },
+    {
+      "id": "av-05",
+      "book": "Audio-Visual",
+      "question": "How can an embodied agent use what it hears to find its way through a house?",
+      "relevant": [["audio-visual navigation"]]
+    },
+    {
+      "id": "lib-01",
+      "question": "How does a generator learn by trying to fool a discriminator?",
+      "relevant": [["Generative Adversarial Networks", "GAN"]],
+      "notes": "Both books cover GANs; any book's entry counts."
+    },
+    {
+      "id": "lib-02",
+      "question": "How can a model learn useful features from unlabelled data by predicting parts of it?",
+      "relevant": [["self-supervised learning", "SSL"], ["Self-Supervised Representation Learning"], ["masked autoencoder"]],
+      "notes": "Cross-book: the EBM book frames it as SSL with energies, the survey as audio-visual representation learning."
+    }
+  ]
+}

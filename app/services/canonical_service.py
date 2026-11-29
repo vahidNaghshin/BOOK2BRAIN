@@ -80,6 +80,14 @@ def _label(titles: list[str]) -> str:
     return min(counts, key=lambda t: (-counts[t], "(" not in t, looks_like_acronym(t), not t[:1].isupper(), len(t), t))
 
 
+def book_glossary(session: Session, book_id: uuid.UUID) -> Glossary:
+    """The acronyms a book defines anywhere in its knowledge (titles, content, summaries)."""
+    rows = session.execute(
+        select(KnowledgeUnit.title, KnowledgeUnit.content, KnowledgeUnit.summary).where(KnowledgeUnit.book_id == book_id)
+    ).all()
+    return Glossary.from_texts(text for row in rows for text in (row.title, row.content, row.summary or ""))
+
+
 class CanonicalService:
     def __init__(self, session: Session) -> None:
         self.session = session
@@ -96,7 +104,7 @@ class CanonicalService:
                 )
             )
         )
-        glossary = Glossary.from_texts(text for unit in units for text in (unit.title, unit.content, unit.summary or ""))
+        glossary = book_glossary(self.session, book_id)
         keys = {unit.id: title_key(unit.title, glossary) for unit in units}
         titles = {unit.id: unit.title for unit in units}
 

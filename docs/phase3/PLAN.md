@@ -1,6 +1,6 @@
 # Phase 3 — Knowledge engineering: plan
 
-Date: 2026-11-29 · Status: **steps 1–3 implemented** (see §10); steps 4–8 proposed
+Date: 2026-11-29 · Status: **steps 1–4 implemented** (see §10); steps 5–8 proposed
 
 Phase 3 turns per-passage knowledge units into a connected library. It covers normalising terms, grouping duplicates, linking ideas across passages and books, flagging contradictions, and semantic retrieval.
 
@@ -198,3 +198,35 @@ What the vectors say about the step 2 groups (cosine similarity, pairs within on
 
 Provisional thresholds for step 6, to be checked against a labelled sample: ≥ 0.75 strong candidate, 0.50–0.75
 uncertain (sent to the model pair check), < 0.50 not a candidate.
+
+### Step 4: semantic retrieval (2026-11-29)
+
+Implemented: `app/services/search_service.py` (question → Titan vector → nearest units, grouped by canonical
+entry, with filters by book, type, review and source status, and a minimum similarity), the **Search** screen
+(`app/ui/search.py`; each result shows its units, pages, chapter › section, source status and quote, and links
+to the source passage), the retrieval evaluation (`app/evaluation/retrieval.py`,
+`python -m tools.evaluate_retrieval`), a **draft** question set `evaluation/retrieval/library_v1.json`, and
+tests in `tests/test_search.py`.
+
+Design points:
+
+* **Grouping on the page.** Results are ideas, not units: the units of one canonical entry are one result. The
+  first idea that does not fit on the page ends the scan, so a result lists its units that are closer than that
+  idea; the rest of its group is counted ("n more units in this group"). A rejected member is a result of its own.
+* **Relevance by name, not id.** A question lists relevant *items*, each a list of alternative names; an item is
+  found when a result's canonical key, or the key of one of its units' titles, matches (with the book's acronyms).
+  Datasets survive re-extraction, which changes unit ids.
+* **The question set is a draft written by the assistant** from the extracted titles. Every report of it is
+  labelled as a draft and as not a quality figure. A person has to review it (§5, audit R-12).
+
+First run (draft dataset, 17 questions, k = 10): recall@10 0.63, MRR 0.64, hit@1 0.53, **not a quality figure**.
+Reading the misses shows the draft's relevance lists are the weak part, not the ranking: for "how is a waveform
+turned into a time-frequency picture" the results at ranks 2 and 5 ("Short-Time Fourier Transform (STFT) and
+log-Mel spectrogram", "time-frequency representations") are relevant but not listed under those names; for
+"what stops collapse" "Energy collapse in multimodal models" is at rank 10. Exact-name matching is strict by
+design, so the reviewed set should list every name a reader would accept.
+
+Observed while testing: the same idea in two books is still two results (the survey's GANs and the EBM book's
+GANs are results 1 and 2 for "How do GANs work?") until step 6 links them; some hits come from structural text such
+as the EBM book's list of acronyms (Phase 2 limitation 7), and their source can be `invalid`. The
+"Verified sources only" switch hides them.
