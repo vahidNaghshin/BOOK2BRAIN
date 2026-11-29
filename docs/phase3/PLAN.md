@@ -1,6 +1,6 @@
 # Phase 3 — Knowledge engineering: plan
 
-Date: 2026-11-29 · Status: **steps 1–4, 6 and 7 implemented** (see §10); step 5 waits for books; step 8 proposed
+Date: 2026-11-29 · Status: **steps 1–4 and 6–8 implemented** (see §10); step 5 waits for books
 
 Phase 3 turns per-passage knowledge units into a connected library. It covers normalising terms, grouping duplicates, linking ideas across passages and books, flagging contradictions, and semantic retrieval.
 
@@ -323,3 +323,48 @@ Not done in this step: contradictions *across* books (§3.6). Within a book `con
 allow it, and the model chose it for none of the 381 pairs. Across books the two current books barely overlap; this
 waits for step 5. Quality is not measured: the review decisions on the Relationships and Canonical screens are the
 first signal.
+
+### Step 8: the library graph (2026-11-30)
+
+Implemented: `LibraryGraphService` / `build_library_graph` in `app/services/knowledge_graph_service.py`, a
+**Library** view on the Graph screen, tests in `tests/test_knowledge_graph.py`.
+
+The library is drawn with the same 3D view as one document: each book is a root, its ideas (book-level canonical
+entries, coloured by their most common knowledge type) hang below it, and golden links run across. These are the
+relationships between units, lifted to the ideas that contain them (several becoming one link that lists their
+types, and links inside one idea dropped), and the links between books (`different` and rejected ones left out).
+Filters: books, the vague "related" links, reviewed only (approved relationships, confirmed links), and ideas without
+links. NetworkX measures what the drawing shows: clusters (connected components), the most connected ideas, the
+ideas linked to another book, and per book how many ideas are linked.
+
+On the two books, everything still being a suggestion:
+
+| | Value |
+|---|---|
+| Ideas with at least one link | 251 of 398 (EBM 182 of 283, survey 69 of 115) |
+| Links inside books / across books | 217 / 17 |
+| Clusters / largest | 62 / 27 ideas |
+| Most connected | "Inference in latent variable EBMs" (7), "energy function", "energy-based models (EBMs)", "Self-Supervised Representation Learning" (6) |
+| Bridges between the books | self-supervised learning, GANs, contrastive learning, perception |
+| Without "related" links | 200 ideas, 143 links inside books, 7 across |
+
+## 11. Phase 3 summary (2026-11-30)
+
+Done: title normalisation and canonical groups (steps 1–2), embeddings (3), semantic search with a retrieval
+evaluation harness (4), the same idea across books (6), relationships within books from meaning (7) and the library
+graph (8). Every grouping, link and relationship a rule or a model produced is a **suggestion** with its reason; the
+Canonical, Relationships and Search screens are where a person confirms or rejects them, and nothing has been
+reviewed yet.
+
+Open, in order of value:
+
+1. **Review.** Confirm or reject a sample on the Canonical (within and across books) and Relationships screens. The
+   rejection rates are the first quality figures for steps 2, 6 and 7; review the draft question set
+   `evaluation/retrieval/library_v1.json` before quoting retrieval numbers.
+2. **Step 5: one or two books overlapping the EBM book**, then re-run `embed_knowledge`, `link_books` and
+   `suggest_relationships`; cross-book synthesis and cross-book contradictions can only be judged then.
+3. The audit roadmap (steps 2–7 of `docs/audit/STAGE2_ROADMAP.md`), above all R-09 (truthful `verified`), R-10
+   (stable passages; re-extraction otherwise duplicates units, which Phase 3 would then re-group) and R-11 (review
+   history, which Phase 3's decisions would also use).
+4. The sample-book structure tests read whichever PDF comes first in `storage/original` and fail on the current one;
+   they should use a fixed fixture.

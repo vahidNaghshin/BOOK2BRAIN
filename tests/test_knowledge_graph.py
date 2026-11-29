@@ -154,3 +154,110 @@ def test_the_screen_shows_the_numbers_and_reacts_to_filters(session: Session, se
     next(m for m in at.multiselect if m.key == f"graph-types-{stored.document.id}").select("equation").run()
     assert not at.exception
     assert any("No knowledge matches these filters" in i.value for i in at.info)
+
+
+# -- the library (Phase 3, step 8) ----------------------------------------------------------------------------
+
+
+def library_book(session: Session, title: str, titles: list[tuple[str, str]]):
+    from app.services.canonical_service import CanonicalService
+
+    stored = store_book(session, title)
+    units = {name: add_unit(session, stored, name, kind) for name, kind in titles}
+    CanonicalService(session).canonicalise_book(stored.book.id)
+    return stored, units
+
+
+def entry(session: Session, unit: KnowledgeUnit):
+    from sqlalchemy import select
+
+    from database.models import CanonicalMember
+
+    return session.scalar(select(CanonicalMember.entry_id).where(CanonicalMember.unit_id == unit.id))
+
+
+def relate(session: Session, stored: StoredBook, source: KnowledgeUnit, target: KnowledgeUnit, kind: str, **fields) -> None:
+    session.add(KnowledgeRelationship(book_id=stored.book.id, source_unit_id=source.id, target_unit_id=target.id,
+                                      relationship_type=kind, origin=fields.pop("origin", "ai_suggested"), **fields))
+    session.commit()
+
+
+def cross_link(session: Session, a, b, relation: str = "same", **fields) -> None:
+    from database.models import CanonicalEntry, CanonicalLink
+
+    first, second = sorted((a, b))
+    session.add(CanonicalLink(source_entry_id=first, source_book_id=session.get(CanonicalEntry, first).book_id,
+                              target_entry_id=second, target_book_id=session.get(CanonicalEntry, second).book_id,
+                              relation=relation, match_method="llm", **fields))
+    session.commit()
+
+
+def test_the_library_draws_ideas_below_their_books_with_links_lifted_to_ideas(session: Session) -> None:
+    from app.services.knowledge_graph_service import LibraryGraphService
+
+    ebm, u = library_book(session, "Energy models", [("Entropy", "concept"), ("entropy", "principle"), ("Heat", "evidence"),
+                                                     ("Alone", "concept")])
+    av, v = library_book(session, "Audio-visual", [("Disorder", "concept")])
+    relate(session, ebm, u["Heat"], u["Entropy"], "supports", origin="extracted")
+    relate(session, ebm, u["Heat"], u["entropy"], "supports")  # same two ideas: one link
+    relate(session, ebm, u["Entropy"], u["entropy"], "related_to")  # inside one idea: not drawn
+    cross_link(session, entry(session, u["Entropy"]), entry(session, v["Disorder"]), "broader")
+
+    graph = LibraryGraphService(session).graph()
+
+    ids = {n["id"]: n for n in graph.nodes}
+    entropy, heat, disorder = (str(entry(session, x)) for x in (u["Entropy"], u["Heat"], v["Disorder"]))
+    assert set(ids) == {f"book:{ebm.book.id}", f"book:{av.book.id}", entropy, heat, disorder}  # "Alone" has no link
+    assert ids[entropy]["group"] in ("concept", "principle") and "2 unit(s)" in ids[entropy]["summary"]
+    contains = {(l["source"], l["target"]) for l in graph.links if l["kind"] == "contains"}
+    assert (f"book:{ebm.book.id}", entropy) in contains and (f"book:{av.book.id}", disorder) in contains
+    relations = [l for l in graph.links if l["kind"] == "relation"]
+    within = next(l for l in relations if {l["source"], l["target"]} == {heat, entropy})
+    assert within["label"] == "supports" and within["origin"] == "extracted"
+    across = next(l for l in relations if {l["source"], l["target"]} == {entropy, disorder})
+    assert across["label"] == "broader than (across books)" and across["origin"] == "across_books"
+    assert (graph.ideas, graph.relations, graph.cross_links, graph.components, graph.largest_component) == (3, 1, 1, 1, 3)
+    assert graph.most_connected[0].label == "Entropy" and graph.most_connected[0].degree == 2
+    assert [(b.label, b.across_books) for b in graph.bridges] == [("Entropy", 1), ("Disorder", 1)]  # then by links
+    assert {r["book"]: (r["ideas"], r["connected"], r["isolated"], r["linked_to_other_books"]) for r in graph.per_book} == {
+        "Energy models": (3, 2, 1, 1), "Audio-visual": (1, 1, 0, 1)}
+
+
+def test_library_filters(session: Session) -> None:
+    from app.services.knowledge_graph_service import LibraryFilter, LibraryGraphService
+
+    ebm, u = library_book(session, "Energy models", [("Entropy", "concept"), ("Heat", "evidence"), ("Work", "concept"),
+                                                     ("Alone", "concept")])
+    av, v = library_book(session, "Audio-visual", [("Disorder", "concept")])
+    relate(session, ebm, u["Heat"], u["Entropy"], "supports", review_status="approved")
+    relate(session, ebm, u["Work"], u["Entropy"], "related_to")
+    relate(session, ebm, u["Alone"], u["Work"], "depends_on", review_status="rejected")  # never drawn
+    cross_link(session, entry(session, u["Entropy"]), entry(session, v["Disorder"]), "related")
+    service = LibraryGraphService(session)
+
+    def labels(**fields) -> set[str]:
+        return {n["label"] for n in service.graph(LibraryFilter(**fields)).nodes if n["kind"] == "unit"}
+
+    assert labels() == {"Entropy", "Heat", "Work", "Disorder"}
+    assert labels(include_related=False) == {"Entropy", "Heat"}
+    assert labels(reviewed_only=True) == {"Entropy", "Heat"}
+    assert labels(connected_only=False) == {"Entropy", "Heat", "Work", "Alone", "Disorder"}
+    assert labels(book_ids=frozenset({av.book.id}), connected_only=False) == {"Disorder"}
+    assert labels(book_ids=frozenset({av.book.id})) == set()  # its only link goes to a book that is not drawn
+
+
+def test_the_screen_shows_the_library(session: Session, settings, engine: Engine, monkeypatch) -> None:
+    ebm, u = library_book(session, "Energy models", [("Entropy", "concept"), ("Heat", "evidence")])
+    patch_ui(monkeypatch, engine, settings, None)
+
+    at = run_page()
+    at.radio(key="graph_mode").set_value("Library").run()
+    assert not at.exception and any("Nothing to draw yet" in i.value for i in at.info)
+
+    relate(session, ebm, u["Heat"], u["Entropy"], "supports")
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    tiles = " ".join(h.proto.body for h in at.get("html"))
+    assert "<b>2</b><span>Ideas</span>" in tiles and "<b>1</b><span>Links in books</span>" in tiles
+    assert len(at.dataframe) == 2  # most connected and per book; no idea is linked to another book
+    assert any("None with these settings" in c.value for c in at.caption)
