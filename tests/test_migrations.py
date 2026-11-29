@@ -17,7 +17,7 @@ EXPECTED_TABLES = {
     "books", "documents", "processing_runs", "processing_errors", "extracted_blocks", "equations",
     "structural_nodes", "paragraphs", "passages", "passage_paragraphs", "structure_analyses",
     "extraction_runs", "extraction_executions", "extraction_attempts", "knowledge_units", "knowledge_unit_passages", "knowledge_relationships",
-    "knowledge_relationship_passages", "canonical_entries", "canonical_members", "knowledge_unit_embeddings", "canonical_links",
+    "knowledge_relationship_passages", "canonical_entries", "canonical_members", "knowledge_unit_embeddings", "canonical_links", "unit_pair_checks",
 }
 KNOWLEDGE_TABLES = {t for t in EXPECTED_TABLES if t.startswith(("knowledge_", "extraction_"))}
 PHASE_1_HEAD = "e33c9630cffb"  # the last revision before the knowledge tables

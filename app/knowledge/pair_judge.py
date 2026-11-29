@@ -65,6 +65,23 @@ class PairVerdict:
     output_tokens: int | None = None
 
 
+_PLACEHOLDER = re.compile(r"\b(?:[Uu]nit|[Ii]dea)\s+([AB])\b(?:'s)?")
+
+
+def name_sides(reason: str | None, a_title: str, b_title: str) -> str | None:
+    """Replace "Unit A" / "Idea B" in a model's reason with the titles, so it reads on its own."""
+    if not reason:
+        return reason
+
+    def title(match: re.Match) -> str:
+        name = a_title if match.group(1) == "A" else b_title
+        name = " ".join(name.split())
+        name = name if len(name) <= 80 else name[:79] + "…"
+        return f"“{name}”" + ("'s" if match.group(0).endswith("'s") else "")
+
+    return _PLACEHOLDER.sub(title, reason)
+
+
 class PairJudgeError(Exception):
     """The model could not be asked, or its answer was not a valid verdict."""
 
@@ -121,4 +138,5 @@ class PairJudge:
         except Exception as exc:  # noqa: BLE001 - provider errors are mapped to one type for the caller
             raise PairJudgeError(f"The model call failed: {exc}") from exc
         relation, reason = parse_verdict(response.text)
+        reason = name_sides(reason, a.label, b.label) or ""
         return PairVerdict(relation, reason, response.model or self.model_label, response.input_tokens, response.output_tokens)

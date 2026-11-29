@@ -1,6 +1,6 @@
 # Phase 3 — Knowledge engineering: plan
 
-Date: 2026-11-29 · Status: **steps 1–4 and 6 implemented** (see §10); step 5 waits for books; steps 7–8 proposed
+Date: 2026-11-29 · Status: **steps 1–4, 6 and 7 implemented** (see §10); step 5 waits for books; step 8 proposed
 
 Phase 3 turns per-passage knowledge units into a connected library. It covers normalising terms, grouping duplicates, linking ideas across passages and books, flagging contradictions, and semantic retrieval.
 
@@ -274,3 +274,52 @@ Two problems found and fixed on the way:
 
 Not measured yet: the precision of the verdicts. That needs a person to confirm or reject the suggestions on the
 screen; the share rejected is the first quality signal for this step.
+
+### Step 7: relationships within a book, from meaning (2026-11-29)
+
+Implemented: `unit_pair_checks` (migration `a1f7d4e2c8b3`), `app/knowledge/relation_judge.py` (prompt
+`rel-pair-1.1.0`), `app/services/relationship_suggestion_service.py`, `CanonicalService.join_same_idea`,
+`python -m tools.suggest_relationships`, the **Relationships** screen (`app/ui/relationships.py`), tests in
+`tests/test_relationship_suggestions.py`.
+
+How it works: candidates are each unit's 2 nearest units of the same book with similarity ≥ 0.6, leaving out pairs in
+one canonical group and pairs already related. The model sees both units with their source passages and only the
+relationship types the type rules allow for that pair, in either direction, plus `same_idea` and `none`. A relationship
+goes through `RelationshipService` (type rules, duplicates): `extracted` when the model quoted at least 5 words found
+verbatim in one of the two source passages (that passage becomes the evidence), otherwise `ai_suggested` with a review
+flag. `same_idea` is not a relationship: the unit from the smaller group moves into the other's group as a model match
+(still a suggestion, with the model's reason, shown on the Canonical screen). Every verdict, including `none`, is kept
+in `unit_pair_checks`, so a pair is judged once.
+
+Result (Claude Haiku 5.5, 381 pairs, about 640k input / 170k output tokens):
+
+| | EBM book | Survey |
+|---|---|---|
+| Relationships with a verified quote | 107 | 30 |
+| Relationships suggested (flagged) | 85 | 28 |
+| Same idea → regrouped | 52 verdicts, 46 units moved | 40 verdicts, 33 units moved |
+| No relationship | 16 | 7 |
+| Canonical groups of 2+ after regrouping | 56 → 81 | 28 → 45 |
+
+Typed relationships in the EBM book: supports 25, derived_from 22, illustrates 19, depends_on 16, describes 15,
+applies_to 13, example_of 12, implements 7, part_of 7; related_to 56 (about a quarter, down from a third in the
+first sample). Phase 2 had found 6 relationships for the whole library.
+
+What the first sample changed: without a `same_idea` answer, the closest pairs (an evidence unit restating a
+principle, two principles with different titles) came back as `related_to` or `supports`: missed duplicates, not
+relationships. With it, 24 of the 40 closest pairs were judged the same idea and `related_to` fell from 13 to 3. The
+40 relationships of prompt 1.0.0 (unreviewed) were removed and re-judged.
+
+Problems found and fixed:
+
+* Moving a unit could empty its old group, and deleting that group deleted its cross-book links (29 → 19). An emptied
+  group's links now move to the group that received the unit (direction kept), and the 4 pairs that were really lost
+  were re-judged by `tools.link_books` (23 links now).
+* The models' reasons said "Unit A" / "Idea B". Reasons are now stored with the titles in their place
+  (`name_sides`), and the reasons stored this session were rewritten the same way. Bare "A"/"B" are left alone.
+* Re-grouping by title (`canonicalise_book`) no longer moves a membership made by a model or by hand.
+
+Not done in this step: contradictions *across* books (§3.6). Within a book `contradicts` is offered when the type rules
+allow it, and the model chose it for none of the 381 pairs. Across books the two current books barely overlap; this
+waits for step 5. Quality is not measured: the review decisions on the Relationships and Canonical screens are the
+first signal.

@@ -12,7 +12,7 @@ import uuid
 
 import streamlit as st
 
-SCREENS = ["Library", "Upload", "Structure", "Passages", "Processing", "Equations", "Extraction", "Knowledge", "Canonical", "Search", "Graph"]
+SCREENS = ["Library", "Upload", "Structure", "Passages", "Processing", "Equations", "Extraction", "Knowledge", "Canonical", "Relationships", "Search", "Graph"]
 _ICONS = {
     "Library": "local_library",
     "Upload": "cloud_upload",
@@ -23,6 +23,7 @@ _ICONS = {
     "Extraction": "auto_awesome",
     "Knowledge": "psychology",
     "Canonical": "join_inner",
+    "Relationships": "share",
     "Search": "search",
     "Graph": "hub",
 }

@@ -10,6 +10,7 @@ from database.models.canonical import (
     CanonicalMember,
 )
 from database.models.embedding import KnowledgeUnitEmbedding
+from database.models.pair_check import UnitPairCheck
 from database.models.document import Document, ProcessingStatus
 from database.models.equation import EQUATION_TYPES, VALIDATION_STATUSES, Equation
 from database.models.extracted_block import BLOCK_TYPES, ExtractedBlock
@@ -77,6 +78,7 @@ __all__ = [
     "CanonicalLink",
     "LINK_RELATIONS",
     "KnowledgeUnitEmbedding",
+    "UnitPairCheck",
     "ATTEMPT_STATUSES",
     "EQUATION_CAPTURE_STATUSES",
     "EXECUTION_KINDS",

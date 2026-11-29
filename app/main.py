@@ -17,6 +17,7 @@ from app.ui.knowledge import render_knowledge_page
 from app.ui.library import render_library_page
 from app.ui.navigation import render_navigation
 from app.ui.passages import render_passages_page
+from app.ui.relationships import render_relationships_page
 from app.ui.search import render_search_page
 from app.ui.processing import render_processing_page
 from app.ui.structure import render_structure_page
@@ -37,6 +38,7 @@ SCREENS = {
     "Extraction": render_extraction_page,
     "Knowledge": render_knowledge_page,
     "Canonical": render_canonical_page,
+    "Relationships": render_relationships_page,
     "Search": render_search_page,
     "Graph": render_graph_page,
 }

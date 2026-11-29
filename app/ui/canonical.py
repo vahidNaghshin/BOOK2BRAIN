@@ -159,6 +159,8 @@ def _render_member(member: MemberView) -> None:
     )
     excerpt = " ".join(member.content.split())
     text.caption(verbatim(excerpt if len(excerpt) <= _EXCERPT else excerpt[: _EXCERPT - 1] + "…"))
+    if member.reason:
+        text.caption("Why the model grouped it: " + verbatim(member.reason))
     actions.markdown(f"*{DECISION_LABELS[member.decision]}*")
     if member.decision == MemberDecision.SUGGESTED:
         if actions.button("Confirm", key=f"canonical_confirm_{member.member_id}", width="stretch"):

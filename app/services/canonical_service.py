@@ -7,7 +7,8 @@ extractions:
 * units are never changed, merged or deleted;
 * a confirmed or rejected membership is never touched, so a person's decision survives re-runs (a rejected
   unit is not suggested for that entry again);
-* a suggested membership whose key no longer matches (the rules changed) is moved to the right entry;
+* a suggested membership whose key no longer matches (the rules changed) is moved to the right entry, unless it was
+  made by a model or by hand (`join_same_idea`), which the title rules cannot overrule;
 * an entry left without members is removed.
 
 Only rule-based matches are made here; embedding and model matches come later and use the same tables.
@@ -23,10 +24,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.knowledge.normalise import KEY_VERSION, Glossary, looks_like_acronym, title_key
-from app.knowledge.types import CanonicalScope, MemberDecision
+from app.knowledge.types import CanonicalScope, LinkRelation, MatchMethod, MemberDecision
 from app.services.errors import CanonicalError
-from database.models import Book, CanonicalEntry, CanonicalMember, KnowledgeUnit
+from database.models import Book, CanonicalEntry, CanonicalLink, CanonicalMember, KnowledgeUnit
 from database.models.base import utcnow
+
+# Matches the grouping job makes, and may therefore redo when its rules change.
+_RULE_METHODS = frozenset({MatchMethod.EXACT_KEY, MatchMethod.ALIAS})
 
 
 @dataclass
@@ -55,6 +59,7 @@ class MemberView:
     review_status: str
     match_method: str
     decision: str
+    reason: str | None = None  # why a model put the unit in this group
 
 
 @dataclass(frozen=True)
@@ -139,7 +144,12 @@ class CanonicalService:
             found = keys[unit.id]
             member = members.get(unit.id)
             if member is not None:
-                if member.decision != MemberDecision.SUGGESTED or entry_key.get(member.entry_id) == found.key:
+                # Kept: a person's decision, a match made by a model or by hand, or a rule match that still holds.
+                if (
+                    member.decision != MemberDecision.SUGGESTED
+                    or member.match_method not in _RULE_METHODS
+                    or entry_key.get(member.entry_id) == found.key
+                ):
                     report.members_kept += 1
                     continue
                 member.entry_id = entry_for(found.key).id
@@ -217,6 +227,7 @@ class CanonicalService:
                     content=unit.content, page_start=unit.page_start, page_end=unit.page_end,
                     source_status=unit.source_status, review_status=unit.review_status,
                     match_method=member.match_method, decision=member.decision,
+                    reason=(member.details or {}).get("reason"),
                 )
             )
         views = []
@@ -256,3 +267,93 @@ class CanonicalService:
             member.decided_by = None if decision == MemberDecision.SUGGESTED else (reviewer or None)
         self.session.commit()
         return len(members)
+
+    # -- joining by meaning -------------------------------------------------------------------------------
+
+    def join_same_idea(
+        self, first_unit_id: uuid.UUID, second_unit_id: uuid.UUID, *, reason: str | None = None, model: str | None = None
+    ) -> str:
+        """Two units of a book were judged to state the same idea: suggest them in one entry.
+
+        The unit from the smaller group moves into the other unit's entry as a suggestion (`llm` match), keeping the
+        reason. A membership a person has decided is never moved. Returns what happened: "grouped", "already
+        grouped", "kept" (both decided by a person) or "not grouped" (a unit has no entry yet).
+        """
+        members = {
+            m.unit_id: m
+            for m in self.session.scalars(select(CanonicalMember).where(CanonicalMember.unit_id.in_([first_unit_id, second_unit_id])))
+        }
+        first, second = members.get(first_unit_id), members.get(second_unit_id)
+        if first is None or second is None:
+            return "not grouped"
+        if first.entry_id == second.entry_id and MemberDecision.REJECTED not in (first.decision, second.decision):
+            return "already grouped"
+        sizes = dict(
+            self.session.execute(
+                select(CanonicalMember.entry_id, func.count())
+                .where(CanonicalMember.entry_id.in_([first.entry_id, second.entry_id]), CanonicalMember.decision != MemberDecision.REJECTED)
+                .group_by(CanonicalMember.entry_id)
+            ).all()
+        )
+        # Move the member of the smaller group; fall back to the other one if a person has decided the first.
+        order = sorted([(first, second), (second, first)], key=lambda pair: sizes.get(pair[0].entry_id, 0))
+        for moving, staying in order:
+            if moving.decision != MemberDecision.SUGGESTED or staying.decision == MemberDecision.REJECTED:
+                continue
+            old_entry = moving.entry_id
+            moving.entry_id = staying.entry_id
+            moving.match_method = MatchMethod.LLM
+            moving.details = {**(moving.details or {}), "reason": reason, "model": model, "moved_from": str(old_entry)}
+            self.session.flush()
+            if not self.session.scalar(select(func.count()).where(CanonicalMember.entry_id == old_entry)):
+                self._move_links(old_entry, staying.entry_id)
+                self.session.delete(self.session.get(CanonicalEntry, old_entry))
+            entry = self.session.get(CanonicalEntry, staying.entry_id)
+            titles = list(
+                self.session.scalars(
+                    select(KnowledgeUnit.title)
+                    .join(CanonicalMember, CanonicalMember.unit_id == KnowledgeUnit.id)
+                    .where(CanonicalMember.entry_id == entry.id, CanonicalMember.decision != MemberDecision.REJECTED)
+                )
+            )
+            entry.label = _label(titles) or entry.label
+            self.session.flush()
+            return "grouped"
+        return "kept"
+
+    def _move_links(self, old_entry: uuid.UUID, new_entry: uuid.UUID) -> None:
+        """An entry is emptied because its unit joined `new_entry`: its links across books now describe that entry.
+
+        Each link is re-pointed (kept in id order, flipping broader/narrower when the order changes); a link that
+        would duplicate one the new entry already has is dropped.
+        """
+        existing = {
+            (link.source_entry_id, link.target_entry_id)
+            for link in self.session.scalars(
+                select(CanonicalLink).where((CanonicalLink.source_entry_id == new_entry) | (CanonicalLink.target_entry_id == new_entry))
+            )
+        }
+        moving = list(
+            self.session.scalars(
+                select(CanonicalLink).where((CanonicalLink.source_entry_id == old_entry) | (CanonicalLink.target_entry_id == old_entry))
+            )
+        )
+        for link in moving:
+            if link.source_entry_id == old_entry:
+                other, other_book, relation = link.target_entry_id, link.target_book_id, LinkRelation(link.relation)
+            else:  # seen from the moved entry, the relation reverses
+                other, other_book, relation = link.source_entry_id, link.source_book_id, LinkRelation(link.relation).reversed()
+            new_book = self.session.get(CanonicalEntry, new_entry).book_id
+            pair = tuple(sorted((new_entry, other)))
+            if pair in existing:
+                self.session.delete(link)
+                continue
+            if new_entry < other:
+                link.source_entry_id, link.source_book_id, link.target_entry_id, link.target_book_id = new_entry, new_book, other, other_book
+                link.relation = relation
+            else:
+                link.source_entry_id, link.source_book_id, link.target_entry_id, link.target_book_id = other, other_book, new_entry, new_book
+                link.relation = relation.reversed()
+            link.details = {**(link.details or {}), "moved_from_entry": str(old_entry)}
+            existing.add(pair)
+        self.session.flush()

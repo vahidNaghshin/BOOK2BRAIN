@@ -373,10 +373,27 @@ class FakeProvider:
         return LlmResponse(self.text, "us.anthropic.claude-haiku-5-5", input_tokens=120, output_tokens=20)
 
 
+@pytest.mark.parametrize(
+    "reason, expected",
+    [
+        ("Idea A is a kind of idea B.", "“GANs” is a kind of “Contrastive methods”."),
+        ("Unit B's passage backs unit A", "“Contrastive methods”'s passage backs “GANs”"),
+        ("No placeholders. A and B are letters.", "No placeholders. A and B are letters."),
+        (None, None),
+    ],
+)
+def test_placeholders_in_a_reason_become_titles(reason, expected) -> None:
+    from app.knowledge.pair_judge import name_sides
+
+    assert name_sides(reason, "GANs", "Contrastive methods") == expected
+
+
 def test_the_judge_calls_the_model_and_maps_failures() -> None:
     verdict = PairJudge(FakeProvider('{"relation": "narrower", "reason": "A is a kind of B."}')).judge(idea("A"), idea("B"))
     assert (verdict.relation, verdict.reason, verdict.model, verdict.input_tokens) == (
         LinkRelation.NARROWER, "A is a kind of B.", "us.anthropic.claude-haiku-5-5", 120)
+    named = PairJudge(FakeProvider('{"reason": "Idea A is a kind of Idea B.", "relation": "narrower"}')).judge(idea("GANs"), idea("Models"))
+    assert named.reason == "“GANs” is a kind of “Models”."
 
     with pytest.raises(PairJudgeError, match="The model call failed"):
         PairJudge(FakeProvider(RuntimeError("throttled"))).judge(idea("A"), idea("B"))
