@@ -1,0 +1,135 @@
+# Phase 3 — Knowledge engineering: plan
+
+Date: 2026-11-29 · Status: **proposal, nothing implemented**
+
+Phase 3 turns per-passage knowledge units into a connected library. It covers normalising terms, grouping duplicates, linking ideas across passages and books, flagging contradictions, and semantic retrieval.
+
+## 1. Starting point (measured on the development database, 2026-11-29)
+
+| Fact | Value | Consequence for Phase 3 |
+|---|---|---|
+| Books / documents / passages | 2 / 2 / 210 | Enough to build on; too little overlap to test cross-book synthesis (see §6) |
+| Knowledge units | 589 (concept 161, principle 129, example 98, evidence 75, equation 52, method 44, framework 30) | — |
+| Reviewed units | 0 | Phase 3 output can only be *suggestions*; nothing can be treated as confirmed yet |
+| Source status | 567 `verified`, 22 `invalid` | "verified" is not yet trustworthy (audit R-09) |
+| Units whose title repeats another unit's (case-insensitive) | 135 of 589 (23%); e.g. "H-JEPA" ×15, "Regularized methods" ×7 | Within-book canonicalisation has immediate value and needs no embeddings |
+| Exact title overlap **between** the two books | 0 | Cross-book matching needs semantic similarity, and books that share a topic |
+| Relationships | 6 (4 `related_to`), all within one book | Relationship extraction per passage finds almost nothing; it needs chapter- and library-level candidates |
+| Noise concepts | bare acronyms such as "AI", "DL", "NN", "NLP" | Normalisation must link acronyms to their long forms and flag stand-alone acronyms |
+| `pgvector` | Extension installed, no vector column yet | First real use is here |
+
+## 2. Relation to the audit roadmap
+
+Phase 3 writes **new** tables that reference `knowledge_units`. It does not change extraction, so it does not depend on the audit work, but three audit items affect how trustworthy its output is:
+
+| Audit item | Effect on Phase 3 | Recommendation |
+|---|---|---|
+| R-03 type-aware dedup (step 2) | Fewer silently dropped units to group | Do it independently; it is small |
+| R-09 truthful `verified` | Canonical groups and contradictions cite evidence; "verified" must mean something | Show source status on every suggestion; do not filter on `verified` until R-09 lands |
+| R-10 stable passages | Re-extraction after regeneration duplicates units; Phase 3 would then re-group them | Canonical membership is recomputed by an idempotent job, so it tolerates this; R-10 is still needed |
+| R-11 review | Merges and cross-book links need human confirmation | Phase 3 has its own minimal confirm/reject on suggestions; it moves onto R-11 events when R-11 exists |
+| R-12 evaluation | No quality figure for Phase 3 is quoted until it has a human-labelled set | Built into §5 |
+
+## 3. Design principles
+
+1. **Never merge or delete units.** Grouping is a separate layer: a canonical entry plus member links. Every unit keeps its book, passage and quote.
+2. **Suggestions until confirmed.** Everything produced by similarity or a model has origin `ai_suggested` and decision `suggested`. Only a person sets `confirmed` or `rejected`.
+3. **Disagreement is data.** A contradiction is an edge between two attributed units, not a resolved answer.
+4. **Deterministic first, embeddings second, LLM last.** Each stage only gets the pairs the cheaper stage could not settle.
+5. **Idempotent, resumable jobs** keyed by unit content fingerprint and model id, like Phase 2 runs.
+6. **No new infrastructure.** PostgreSQL + pgvector + NetworkX in memory for analysis. No Neo4j or LangGraph.
+
+## 4. Work items
+
+### 3.0 Land the graph viewer (already written, uncommitted)
+
+`app/services/knowledge_graph_service.py`, `app/ui/graph.py`, `app/ui/theme.py`, `tests/test_knowledge_graph.py`. Commit them first; they become the place where canonical groups and cross-book links are shown.
+
+### 3.1 Term normalisation (no model)
+
+- `app/knowledge/normalise.py`: a canonical key per title, built from Unicode, case, hyphen, whitespace and simple plural rules; parenthetical acronyms (`"Energy-based models (EBMs)"` → long form + alias `EBM`); a stand-alone acronym resolves to a long form seen in the same book.
+- Flag (do not delete) stand-alone acronym units that have no long form: new review-flag code `acronym_only`.
+- Pure functions, table-driven tests from real titles in the database.
+
+### 3.2 Canonical entries within a book
+
+Schema (one reversible migration, checked with `tools/check_migrations_on_copy`):
+
+- `canonical_entries`: id, label, canonical_key, knowledge_type, scope (`book` | `library`), book_id (nullable for library scope), description, created/updated.
+- `canonical_members`: canonical_entry_id, unit_id, match_method (`exact_key` | `alias` | `embedding` | `llm` | `manual`), score, decision (`suggested` | `confirmed` | `rejected`), decided_by, decided_at. Unique (entry, unit).
+
+Job: group units by (book, type, canonical key). Same key and same type → one entry. Same key across types (concept vs principle, a finding in Phase 2) → linked entries, not one. Expected first result: about 135 units fall into groups.
+
+UI: a "Canonical" tab on the Knowledge screen listing groups and their members with source quotes, plus confirm/reject per member.
+
+### 3.3 Embeddings
+
+- `knowledge_unit_embeddings`: unit_id, model_id, dimension, content_hash, vector. Unique (unit_id, model_id). HNSW index per model.
+- Embedded text: `type: title — content` (plus summary when present). The quote is not embedded.
+- Provider interface beside the extraction providers: **Amazon Bedrock Titan Text Embeddings v2** as default (Bedrock is already configured), Ollama `nomic-embed-text` as the local option. Model id is stored with every vector; changing the model creates new rows instead of overwriting.
+- Batch job: embeds only units whose content hash has no vector for the chosen model; records token usage.
+
+### 3.4 Semantic retrieval
+
+- `KnowledgeSearchService.search(query, filters)`: vector top-k with filters (book, type, review status, source status), expanded through canonical entries so one hit brings its siblings. Each result carries book, chapter, pages and quote.
+- A search box on the Knowledge screen.
+- Retrieval evaluation: 20–30 questions **written by a person**, each with the units that should be found; report recall@10 and MRR per question set. This is the first Phase 3 metric.
+
+### 3.5 Cross-book canonical suggestions
+
+- Candidates: embedding neighbours across books with the same or compatible type above a threshold, plus alias matches.
+- An LLM pair check (typed output: `same` | `broader` | `narrower` | `related` | `different`, with a one-line reason) only for candidates in an uncertain similarity band. Prompt versioned like Phase 2 prompts.
+- `same` → suggested member of a `library` scope entry; `broader`/`narrower` → suggested hierarchy edge (3.6).
+
+### 3.6 Library-level relationships and contradictions
+
+- `knowledge_relationships` enforces same-book endpoints with a composite foreign key, and that rule is kept. Cross-book edges go into a new `library_relationships` table (source_unit_id, target_unit_id, type, origin, decision, reason, model snapshot). Types: `similar_to`, `broader_than`, `complements`, `contradicts`, `supports`.
+- Contradiction candidates: principle/evidence/concept pairs that are highly similar in topic (embedding) from different books or chapters. The LLM judge answers `agrees` | `contradicts` | `complements` | `unrelated` and must quote both sources. Stored as suggestions only.
+- Within a book: chapter-level relationship extraction, as the Phase 2 report recommends (limitation 6). Candidate pairs come from embeddings instead of a single passage, and the allowed type matrix from `app/knowledge/relationships.py` goes into the prompt.
+
+### 3.7 Library graph
+
+Extend `KnowledgeGraphService` with a library view: canonical entries as nodes, books as groups, library relationships as edges, filterable by decision. NetworkX for simple analysis (most connected concepts, concepts unique to one book, isolated units).
+
+## 5. Acceptance criteria
+
+| Capability | Criterion | How measured |
+|---|---|---|
+| Normalisation | Every title in the current database gets a key; acronym cases in tests pass | Unit tests on real titles |
+| Within-book grouping | No unit modified or deleted; every exact-key group found | Integrity test: unit count and content fingerprints unchanged after the job |
+| Embeddings | Job is idempotent and resumable; re-run embeds 0 units | Test + run log |
+| Retrieval | recall@10 reported on a human-written question set (target to be set after the first run, not before) | Evaluation tool, extended |
+| Cross-book suggestions | Precision of `same` suggestions on 50 person-labelled pairs | Labelled sample |
+| Contradictions | Every suggestion has both quotes; precision on a person-labelled sample | Labelled sample |
+| Provenance | Every canonical entry and library edge traces back to units, passages and pages | Integrity check extended (audit R-23) |
+
+Also recorded: embedding and LLM cost per book, job time, share of suggestions rejected by the reviewer.
+
+## 6. Pilot data
+
+The two books, a tutorial on latent-variable energy-based models and a survey of audio-visual foundation models, share almost no concepts. That suits within-book work (3.1–3.4). Cross-book synthesis (3.5–3.6) needs **one or two more books overlapping the EBM book**, for example a text on self-supervised or representation learning, so that the same ideas appear under different names.
+
+## 7. Sequencing
+
+| Step | Items | Needs |
+|---|---|---|
+| 1 | 3.0 commit graph viewer | — |
+| 2 | 3.1 normalisation + 3.2 within-book canonical entries | One migration |
+| 3 | 3.3 embeddings | Embedding provider decision; one migration |
+| 4 | 3.4 retrieval + question set | Person writes the questions |
+| 5 | Add 1–2 overlapping books (Phases 1–2 pipeline) | Books you own |
+| 6 | 3.5 cross-book suggestions | Steps 3, 5 |
+| 7 | 3.6 library relationships, contradictions, chapter-level relationships | Step 6 |
+| 8 | 3.7 library graph | Steps 2, 6 |
+
+Steps 1–2 need no model calls and no new credentials.
+
+## 8. Out of scope for Phase 3
+
+Skills, tools and agents (Phase 4+); automatic merging; Neo4j; fine-tuning; chat interface over the library (retrieval is exposed as a service and a search box only).
+
+## 9. Decisions needed
+
+1. **Order against the audit:** run Phase 3 alongside audit steps 2–6 (recommended: the work does not overlap), or finish the audit first.
+2. **Embedding model:** Bedrock Titan Text Embeddings v2 (recommended, uses the existing Bedrock setup) or local Ollama.
+3. **Additional books** for the cross-book pilot.

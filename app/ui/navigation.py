@@ -3,13 +3,27 @@
 Streamlit tabs cannot be switched from code, so the screens are chosen with a radio and only the
 chosen screen runs. Any screen can send the user to another one with `goto`, carrying the
 document / section / passage they were looking at.
+
+The radio lives in the sidebar and is styled as a navigation list (app/ui/assets/theme.css); it is still an
+ordinary radio widget with the key "screen", which is what `goto` and the tests drive.
 """
 
 import uuid
 
 import streamlit as st
 
-SCREENS = ["Library", "Upload", "Structure", "Passages", "Processing", "Equations", "Extraction", "Knowledge"]
+SCREENS = ["Library", "Upload", "Structure", "Passages", "Processing", "Equations", "Extraction", "Knowledge", "Graph"]
+_ICONS = {
+    "Library": "local_library",
+    "Upload": "cloud_upload",
+    "Structure": "account_tree",
+    "Passages": "segment",
+    "Processing": "memory",
+    "Equations": "function",
+    "Extraction": "auto_awesome",
+    "Knowledge": "psychology",
+    "Graph": "hub",
+}
 SCREEN_KEY = "screen"
 DOCUMENT_KEY = "selected_document_id"
 NODE_KEY = "selected_node_id"
@@ -41,4 +55,10 @@ def render_navigation() -> str:
     if _GOTO_KEY in st.session_state:
         st.session_state[SCREEN_KEY] = st.session_state.pop(_GOTO_KEY)
     st.session_state.setdefault(SCREEN_KEY, SCREENS[0])
-    return st.radio("Screen", SCREENS, key=SCREEN_KEY, horizontal=True, label_visibility="collapsed")
+    return st.sidebar.radio(
+        "Screen",
+        SCREENS,
+        key=SCREEN_KEY,
+        format_func=lambda name: f":material/{_ICONS[name]}: {name}",
+        label_visibility="collapsed",
+    )

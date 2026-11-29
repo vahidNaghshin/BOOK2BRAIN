@@ -11,16 +11,19 @@ from app.config import get_settings
 from app.logging_config import configure_logging
 from app.ui.equations import render_equations_page
 from app.ui.extraction import render_extraction_page
+from app.ui.graph import render_graph_page
 from app.ui.knowledge import render_knowledge_page
 from app.ui.library import render_library_page
 from app.ui.navigation import render_navigation
 from app.ui.passages import render_passages_page
 from app.ui.processing import render_processing_page
 from app.ui.structure import render_structure_page
+from app.ui.theme import apply_theme, render_brand, render_connection, render_section
 from app.ui.upload import render_upload_page
 from database.connection import check_connection
 
-st.set_page_config(page_title="BOOK2BRAIN", page_icon="🧠")
+st.set_page_config(page_title="BOOK2BRAIN", page_icon="🧠", layout="wide", initial_sidebar_state="expanded")
+apply_theme()
 
 SCREENS = {
     "Library": render_library_page,
@@ -31,18 +34,22 @@ SCREENS = {
     "Equations": render_equations_page,
     "Extraction": render_extraction_page,
     "Knowledge": render_knowledge_page,
+    "Graph": render_graph_page,
 }
 
 
-def render_header() -> None:
-    st.title("BOOK2BRAIN")
-    st.caption(f"Version {__version__}")
-
+def render_sidebar() -> str:
+    """Brand, navigation and database state. Returns the chosen screen."""
+    with st.sidebar:
+        render_brand(__version__)
+        render_section("Workspace")
+    screen = render_navigation()
     connected, detail = check_connection()
-    if connected:
-        st.success(f"Database connected: {detail}")
-    else:
+    with st.sidebar:
+        render_connection(connected, detail)
+    if not connected:
         st.error(f"Database not connected: {detail}")
+    return screen
 
 
 try:
@@ -55,6 +62,5 @@ except ValidationError:
     )
     st.stop()
 
-render_header()
 # Only the chosen screen runs, so a screen never works in the background while hidden.
-SCREENS[render_navigation()]()
+SCREENS[render_sidebar()]()

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg0: #03020b; --bg1: #0a0620; --ink: #f1eeff; --muted: #a39fd0; --line: rgba(196, 181, 253, .28);
+    --glass: rgba(16, 12, 42, .74); --accent: #a78bfa; --accent2: #22d3ee; --accent3: #f472b6;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; color: var(--ink);
+    font: 13px/1.45 "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { background:
+      radial-gradient(900px 560px at 16% 10%, rgba(139, 92, 246, .34), transparent 62%),
+      radial-gradient(780px 540px at 88% 90%, rgba(34, 211, 238, .22), transparent 62%),
+      radial-gradient(640px 420px at 78% 8%, rgba(236, 72, 153, .22), transparent 62%),
+      linear-gradient(160deg, var(--bg0), var(--bg1)); border-radius: 18px; }
+  /* drifting stars behind the graph */
+  body::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .7;
+    background-image:
+      radial-gradient(1.2px 1.2px at 12% 22%, #fff, transparent), radial-gradient(1px 1px at 34% 68%, #c4b5fd, transparent),
+      radial-gradient(1.4px 1.4px at 58% 14%, #67e8f9, transparent), radial-gradient(1px 1px at 76% 52%, #fff, transparent),
+      radial-gradient(1.2px 1.2px at 88% 30%, #f9a8d4, transparent), radial-gradient(1px 1px at 22% 86%, #fff, transparent),
+      radial-gradient(1.3px 1.3px at 66% 82%, #c4b5fd, transparent), radial-gradient(1px 1px at 46% 40%, #fff, transparent);
+    background-size: 520px 520px; animation: drift 90s linear infinite; }
+  @keyframes drift { to { background-position: 520px 260px; } }
+  #graph { position: absolute; inset: 0; }
+  .glass { background: var(--glass); border: 1px solid var(--line); border-radius: 14px;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 10px 40px rgba(0, 0, 0, .35); }
+
+  #toolbar { position: absolute; top: 14px; left: 14px; display: flex; gap: 8px; align-items: center; padding: 8px; z-index: 5; }
+  #toolbar input { width: 210px; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 9px; padding: 7px 10px; outline: none; font: inherit; }
+  #toolbar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124, 156, 255, .18); }
+  #toolbar input::placeholder { color: var(--muted); }
+  .seg { display: flex; background: rgba(255, 255, 255, .05); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  button { font: inherit; color: var(--muted); background: transparent; border: 0; padding: 7px 11px; cursor: pointer; white-space: nowrap; }
+  button:hover { color: var(--ink); }
+  button.on { color: #fff; background: linear-gradient(120deg, #8b5cf6, #ec4899 55%, #22d3ee); font-weight: 700;
+    box-shadow: 0 0 22px rgba(236, 72, 153, .55); text-shadow: 0 1px 6px rgba(0, 0, 0, .4); }
+  .ghost { border: 1px solid var(--line); border-radius: 9px; background: rgba(255, 255, 255, .05); }
+  #count { color: var(--muted); padding: 0 6px; min-width: 64px; text-align: right; }
+
+  #legend { position: absolute; left: 14px; bottom: 14px; padding: 10px 12px; z-index: 5; max-width: 250px; }
+  #legend h4, #panel h4 { margin: 0 0 6px; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 7px; cursor: pointer; user-select: none; }
+  .row:hover { background: rgba(255, 255, 255, .06); }
+  .row.off { opacity: .35; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; box-shadow: 0 0 14px 2px currentColor; background: currentColor; }
+  .row span.n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hint { color: var(--muted); font-size: 11px; margin-top: 8px; }
+
+  #panel { position: absolute; top: 70px; right: 14px; width: 320px; max-height: calc(100% - 84px); overflow: auto; padding: 16px; z-index: 6;
+    transform: translateX(calc(100% + 24px)); transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+  #panel.open { transform: none; }
+  #panel .close { position: absolute; top: 8px; right: 8px; font-size: 16px; }
+  #panel .tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 11px;
+    border: 1px solid currentColor; text-transform: capitalize; font-weight: 600; }
+  #panel h3 { margin: 10px 0 8px; font-size: 18px; line-height: 1.3; }
+  #panel.open { box-shadow: 0 10px 40px rgba(0, 0, 0, .45), 0 0 50px rgba(139, 92, 246, .35); }
+  #panel p { margin: 0 0 12px; color: #c9d0f2; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .07); color: var(--muted); font-size: 11px; }
+  .chip.good { color: #6ee7b7; } .chip.warn { color: #fbbf24; } .chip.bad { color: #fb7185; }
+  .link { display: flex; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; align-items: baseline; }
+  .link:hover { background: rgba(255, 255, 255, .07); }
+  .link small { color: var(--muted); flex: none; }
+
+  #message { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 40px; color: var(--muted); z-index: 4; }
+  #message b { display: block; color: var(--ink); font-size: 16px; margin-bottom: 6px; }
+  .scene-tooltip { font: 12px/1.4 inherit !important; background: var(--glass) !important; border: 1px solid var(--line); border-radius: 9px !important;
+    padding: 6px 10px !important; color: var(--ink) !important; max-width: 320px; }
+  .scene-tooltip small { color: var(--muted); text-transform: capitalize; }
+</style>
+</head>
+<body>
+<div id="graph"></div>
+<div id="message"><div><b>The 3D view could not start</b><span id="reason"></span></div></div>
+
+<div id="toolbar" class="glass">
+  <input id="search" type="search" placeholder="Find knowledge…" autocomplete="off" spellcheck="false">
+  <span id="count"></span>
+  <div class="seg" id="layout">
+    <button data-mode="radialout" class="on" title="The book in the centre, knowledge around it">Radial tree</button>
+    <button data-mode="td" title="The book at the top, chapters and knowledge below">Top-down tree</button>
+    <button data-mode="" title="Free arrangement: related knowledge pulls together">Constellation</button>
+  </div>
+  <button id="spin" class="ghost on" title="Rotate slowly">Orbit</button>
+  <button id="fit" class="ghost" title="Show the whole graph">Fit</button>
+</div>
+
+<div id="legend" class="glass">
+  <h4>Knowledge</h4>
+  <div id="types"></div>
+  <div class="hint">Drag to rotate · scroll to zoom · click a node for details · click a type to hide it</div>
+</div>
+
+<div id="panel" class="glass">
+  <button class="close" title="Close">✕</button>
+  <div id="panel-body"></div>
+</div>
+
+<!-- The engine bundles three.js r170. The glow pass below must come from the same three.js release:
+     a pass from another release stops the drawing loop after the first frames. Change both together. -->
+<script src="https://unpkg.com/3d-force-graph@1.73.6"></script>
+<script>
+(() => {
+  const DATA = __GRAPH_JSON__;
+  const COLORS = {
+    book: '#ffffff', concept: '#6d8bff', principle: '#c084fc', method: '#2dd4bf', framework: '#ffb020',
+    evidence: '#ff4d9d', example: '#a3ff3c', equation: '#22d3ee',
+  };
+  const STRUCTURE = '#b9b3ff', DIM = 'rgba(120,110,180,0.08)';
+  const $ = (selector) => document.querySelector(selector);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const words = (s) => String(s || '').replace(/_/g, ' ');
+
+  if (typeof ForceGraph3D === 'undefined') {
+    $('#message').style.display = 'flex';
+    $('#reason').textContent = 'The graph engine is loaded from unpkg.com and could not be reached. Check the internet connection and reload.';
+    return;
+  }
+  if (!DATA.nodes.length) {
+    $('#message').style.display = 'flex';
+    $('#message b').textContent = 'Nothing to show';
+    $('#reason').textContent = 'No knowledge matches the current filters.';
+    return;
+  }
+
+  const nodeById = new Map(DATA.nodes.map((n) => [n.id, n]));
+  const neighbours = new Map(DATA.nodes.map((n) => [n.id, new Set()]));
+  const linksOf = new Map(DATA.nodes.map((n) => [n.id, []]));
+  for (const link of DATA.links) {
+    neighbours.get(link.source)?.add(link.target);
+    neighbours.get(link.target)?.add(link.source);
+    linksOf.get(link.source)?.push(link);
+    linksOf.get(link.target)?.push(link);
+  }
+  const hasTree = DATA.links.some((l) => l.kind === 'contains');
+
+  const hidden = new Set();          // knowledge types switched off in the legend
+  let selected = null, matches = null, hovered = null;
+
+  const colorOf = (n) => n.kind === 'structure' ? STRUCTURE : (COLORS[n.group] || '#cbd5ff');
+  const sizeOf = (n) => n.kind === 'book' ? 60 : n.kind === 'structure' ? Math.max(8, 26 - 7 * (n.depth || 1)) : 3.2 + 1.6 * Math.min(4, neighbours.get(n.id).size - 1);
+  const isLit = (n) => {
+    if (matches) return matches.has(n.id);
+    const focus = selected || hovered;
+    return !focus || focus === n.id || neighbours.get(focus).has(n.id);
+  };
+  const idOf = (end) => (typeof end === 'object' ? end.id : end);
+  const linkLit = (l) => {
+    if (matches) return matches.has(idOf(l.source)) && matches.has(idOf(l.target));
+    const focus = selected || hovered;
+    return !focus || idOf(l.source) === focus || idOf(l.target) === focus;
+  };
+
+  const Graph = ForceGraph3D({ controlType: 'orbit', rendererConfig: { antialias: true, alpha: true } })($('#graph'))
+    .backgroundColor('rgba(0,0,0,0)')
+    .showNavInfo(false)
+    .dagMode(hasTree ? 'radialout' : null)
+    .dagLevelDistance(135)
+    .onDagError(() => {})
+    .warmupTicks(140)   // settle the layout before the first frame, so the tree is there at once
+    .cooldownTime(6000)
+    .graphData({ nodes: DATA.nodes, links: DATA.links })
+    .nodeVal(sizeOf)
+    .nodeResolution(18)
+    .nodeOpacity(1)
+    .nodeColor((n) => (isLit(n) ? colorOf(n) : DIM))
+    .nodeVisibility((n) => !hidden.has(n.group))
+    .nodeLabel((n) => `<b>${escapeHtml(n.label)}</b><br><small>${escapeHtml(words(n.group))}${n.pages ? ' · ' + escapeHtml(n.pages) : ''}</small>`)
+    .linkVisibility((l) => !hidden.has(nodeById.get(idOf(l.source))?.group) && !hidden.has(nodeById.get(idOf(l.target))?.group))
+    .linkColor((l) => !linkLit(l) ? 'rgba(120,110,180,0.04)' : l.kind === 'relation' ? '#ffd23f' : nodeById.get(idOf(l.target))?.kind === 'structure' ? '#c4b5fd' : 'rgba(150,140,255,0.7)')
+    .linkOpacity(0.62)
+    .linkWidth((l) => (l.kind === 'relation' ? 1.6 : nodeById.get(idOf(l.target))?.kind === 'structure' ? 1.3 : 0.4))
+    .linkCurvature((l) => (l.kind === 'relation' ? 0.25 : 0))
+    .linkDirectionalArrowLength((l) => (l.kind === 'relation' ? 3.2 : 0))
+    .linkDirectionalArrowRelPos(1)
+    .linkDirectionalParticles((l) => (l.kind === 'relation' ? 5 : nodeById.get(idOf(l.target))?.kind === 'structure' ? 2 : 0))
+    .linkDirectionalParticleWidth((l) => (l.kind === 'relation' ? 2.6 : 1.8))
+    .linkDirectionalParticleColor((l) => (l.kind === 'relation' ? '#fff3b0' : '#f0abfc'))
+    .linkDirectionalParticleSpeed((l) => (l.kind === 'relation' ? 0.009 : 0.004))
+    .linkLabel((l) => (l.label ? escapeHtml(l.label) : ''))
+    .onNodeHover((n) => { hovered = n ? n.id : null; $('#graph').style.cursor = n ? 'pointer' : 'grab'; refresh(); })
+    .onNodeClick((n) => select(n.id))
+    .onBackgroundClick(() => select(null));
+
+  Graph.d3Force('charge').strength(-55);
+  const controls = Graph.controls();
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = 0.7;
+  controls.enableDamping = true;
+
+  // Glow. Loaded separately and optional: without it the graph is simply drawn without bloom.
+  import('https://esm.sh/three@0.170.0/examples/jsm/postprocessing/UnrealBloomPass.js')
+    .then(({ UnrealBloomPass }) => {
+      const bloom = new UnrealBloomPass();
+      bloom.strength = 0.62; bloom.radius = 0.6; bloom.threshold = 0.12;
+      Graph.postProcessingComposer().addPass(bloom);
+      document.body.classList.add('bloom');
+    })
+    .catch(() => {});
+
+  function refresh() { Graph.nodeColor(Graph.nodeColor()).linkColor(Graph.linkColor()); }
+
+  function markLayout(mode) {
+    for (const b of document.querySelectorAll('#layout button')) b.classList.toggle('on', b.dataset.mode === mode);
+  }
+
+  function setLayout(mode) {
+    // Changing the mode rebuilds the layout by itself; the graph then settles and is brought into view.
+    Graph.dagLevelDistance(mode === 'td' ? 90 : 135).dagMode(mode && hasTree ? mode : null);
+    markLayout(mode);
+    setTimeout(() => Graph.zoomToFit(900, 60), 1600);
+  }
+
+  function focusOn(node) {
+    if (node.x === undefined) return;
+    const distance = 110 + 9 * sizeOf(node);
+    const length = Math.hypot(node.x, node.y, node.z) || 1;
+    const k = 1 + distance / length;
+    Graph.cameraPosition({ x: node.x * k || distance, y: node.y * k, z: node.z * k || distance }, node, 1100);
+  }
+
+  function select(id) {
+    selected = id;
+    refresh();
+    const panel = $('#panel');
+    if (!id) { panel.classList.remove('open'); return; }
+    const node = nodeById.get(id);
+    controls.autoRotate = false; $('#spin').classList.remove('on');
+    focusOn(node);
+    renderPanel(node);
+    panel.classList.add('open');
+  }
+
+  function chip(text, tone) { return el('span', 'chip' + (tone ? ' ' + tone : ''), text); }
+
+  function renderPanel(node) {
+    const body = $('#panel-body');
+    body.replaceChildren();
+    const tag = el('span', 'tag', words(node.group));
+    tag.style.color = colorOf(node);
+    body.append(tag, el('h3', null, node.label));
+
+    const chips = el('div', 'chips');
+    if (node.pages) chips.append(chip(node.pages));
+    if (node.kind === 'unit') {
+      const review = { approved: 'good', rejected: 'bad', needs_changes: 'warn' }[node.review];
+      chips.append(chip(words(node.review), review));
+      chips.append(chip('source ' + words(node.source), { verified: 'good', invalid: 'bad' }[node.source]));
+      if (node.uncertain) chips.append(chip('uncertain', 'warn'));
+    }
+    if (chips.children.length) body.append(chips);
+    if (node.summary) body.append(el('p', null, node.summary));
+
+    const related = linksOf.get(node.id).filter((l) => l.kind === 'relation');
+    const inside = linksOf.get(node.id).filter((l) => l.kind === 'contains' && idOf(l.source) === node.id);
+    const up = linksOf.get(node.id).find((l) => l.kind === 'contains' && idOf(l.target) === node.id);
+    const list = (title, items) => {
+      if (!items.length) return;
+      body.append(el('h4', null, title));
+      for (const [otherId, note] of items.slice(0, 40)) {
+        const other = nodeById.get(otherId);
+        if (!other) continue;
+        const row = el('div', 'link');
+        const dot = el('span', 'dot'); dot.style.color = colorOf(other);
+        row.append(dot, el('span', null, other.label));
+        if (note) row.append(el('small', null, note));
+        row.addEventListener('click', () => select(otherId));
+        body.append(row);
+      }
+      if (items.length > 40) body.append(el('div', 'hint', `and ${items.length - 40} more`));
+    };
+    if (up) list('Belongs to', [[idOf(up.source), null]]);
+    list('Related knowledge', related.map((l) => idOf(l.source) === node.id ? [idOf(l.target), l.label + ' →'] : [idOf(l.source), '← ' + l.label]));
+    list(node.kind === 'unit' ? 'Contains' : `Contains (${inside.length})`, inside.map((l) => [idOf(l.target), null]));
+  }
+
+  // legend: one row per knowledge type present, click to hide or show
+  const counts = {};
+  for (const n of DATA.nodes) if (n.kind === 'unit') counts[n.group] = (counts[n.group] || 0) + 1;
+  for (const [type, total] of Object.entries(counts).sort((a, b) => b[1] - a[1])) {
+    const row = el('div', 'row');
+    const dot = el('span', 'dot'); dot.style.color = COLORS[type] || '#cbd5ff';
+    const name = el('span', null, words(type)); name.style.textTransform = 'capitalize';
+    row.append(dot, name, el('span', 'n', String(total)));
+    row.addEventListener('click', () => {
+      hidden.has(type) ? hidden.delete(type) : hidden.add(type);
+      row.classList.toggle('off', hidden.has(type));
+      Graph.nodeVisibility(Graph.nodeVisibility()).linkVisibility(Graph.linkVisibility());
+    });
+    $('#types').append(row);
+  }
+
+  $('#search').addEventListener('input', (event) => {
+    const term = event.target.value.trim().toLowerCase();
+    if (!term) { matches = null; $('#count').textContent = ''; refresh(); return; }
+    matches = new Set(DATA.nodes.filter((n) => (n.label + ' ' + (n.summary || '')).toLowerCase().includes(term)).map((n) => n.id));
+    $('#count').textContent = matches.size + ' found';
+    refresh();
+  });
+  $('#search').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && matches && matches.size) select([...matches][0]);
+    if (event.key === 'Escape') { event.target.value = ''; event.target.dispatchEvent(new Event('input')); }
+  });
+  $('#layout').addEventListener('click', (event) => { if (event.target.dataset.mode !== undefined) setLayout(event.target.dataset.mode); });
+  $('#spin').addEventListener('click', (event) => { controls.autoRotate = !controls.autoRotate; event.target.classList.toggle('on', controls.autoRotate); });
+  $('#fit').addEventListener('click', () => Graph.zoomToFit(800, 60));
+  $('#panel .close').addEventListener('click', () => select(null));
+
+  const resize = () => Graph.width(window.innerWidth).height(window.innerHeight);
+  window.addEventListener('resize', resize);
+  resize();
+  if (!hasTree) for (const b of document.querySelectorAll('#layout button')) if (b.dataset.mode) b.style.display = 'none';
+  markLayout(hasTree ? 'radialout' : '');
+  setTimeout(() => Graph.zoomToFit(900, 60), 1800);
+})();
+</script>
+</body>
+</html>
