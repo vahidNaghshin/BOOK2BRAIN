@@ -1,0 +1,78 @@
+........................................................................ [  4%]
+........................................................................ [  9%]
+........................................................................ [ 14%]
+........................................................................ [ 19%]
+........................................................................ [ 24%]
+........................................................................ [ 29%]
+........................................................................ [ 34%]
+........................................................................ [ 39%]
+........................................................................ [ 44%]
+........................................................................ [ 49%]
+........................................................................ [ 54%]
+........................................................................ [ 59%]
+........................................................................ [ 64%]
+........................................................................ [ 69%]
+........................................................................ [ 74%]
+........................................................................ [ 79%]
+........................................................................ [ 84%]
+......................................................................ss [ 89%]
+sssss................................................................... [ 94%]
+........................................................................ [ 99%]
+...........                                                              [100%]
+=============================== warnings summary ===============================
+tests/test_end_to_end.py: 2 warnings
+tests/test_equation_pdf.py: 3 warnings
+tests/test_pdf_parser.py: 22 warnings
+tests/test_pipeline_ocr.py: 4 warnings
+tests/test_processing_service.py: 4 warnings
+  /Users/vnagh/Library/CloudStorage/OneDrive-DolbyLaboratories,Inc/Documents/Projects/Book2Brain/.venv/lib/python3.12/site-packages/pydantic/main.py:587: DeprecationWarning: `force_full_page_ocr` is deprecated; set `mode=OcrMode.FULL_PAGE` instead.
+    return self.__pydantic_serializer__.to_json(
+
+tests/test_end_to_end.py::test_upload_process_explore_trace_and_restart
+tests/test_equation_pdf.py::test_real_docling_finds_and_recognises_equations[digital]
+  /Users/vnagh/Library/CloudStorage/OneDrive-DolbyLaboratories,Inc/Documents/Projects/Book2Brain/.venv/lib/python3.12/site-packages/docling/pipeline/standard_pdf_pipeline.py:641: DeprecationWarning: This field is deprecated. Use `generate_page_images=True` and call `TableItem.get_image()` to extract table images from page images.
+    or self.pipeline_options.generate_table_images
+
+tests/test_equation_pdf.py::test_real_docling_finds_and_recognises_equations[digital]
+tests/test_equation_pdf.py::test_real_docling_finds_and_recognises_equations[digital]
+tests/test_equation_pdf.py::test_real_docling_finds_and_recognises_equations[digital]
+tests/test_equation_pdf.py::test_real_docling_finds_and_recognises_equations[scanned]
+  /Users/vnagh/Library/CloudStorage/OneDrive-DolbyLaboratories,Inc/Documents/Projects/Book2Brain/.venv/lib/python3.12/site-packages/transformers/configuration_utils.py:723: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============================= slowest 25 durations =============================
+6.59s call     tests/test_equation_pdf.py::test_real_docling_finds_and_recognises_equations[digital]
+5.23s setup    tests/test_end_to_end.py::test_upload_process_explore_trace_and_restart
+4.63s call     tests/test_equation_pdf.py::test_real_docling_finds_and_recognises_equations[scanned]
+3.52s setup    tests/test_day5_integration.py::test_the_complete_workflow_from_a_processed_book_to_inspectable_knowledge
+2.07s call     tests/test_end_to_end.py::test_upload_process_explore_trace_and_restart
+1.47s call     tests/test_evaluation_runner.py::test_running_the_same_passages_twice_is_repeatable
+1.41s call     tests/test_evaluation_runner.py::test_the_evaluation_book_is_removed_unless_it_is_kept_for_inspection
+1.34s call     tests/test_evaluation_runner.py::test_a_weaker_model_scores_lower_where_it_is_weaker_and_the_comparison_shows_both
+0.87s call     tests/test_pipeline_ocr.py::test_real_tesseract_reads_a_scanned_book_end_to_end
+0.78s call     tests/test_evaluation_runner.py::test_a_reference_following_model_is_measured_through_the_real_pipeline
+0.75s call     tests/test_evaluation_runner.py::test_the_report_names_the_run_the_limits_and_every_metric_definition
+0.73s call     tests/test_evaluation_runner.py::test_the_run_records_the_model_prompt_and_generation_settings_that_produced_the_numbers
+0.69s call     tests/test_day4_ui.py::test_a_unit_shows_how_its_source_was_checked_and_can_be_checked_again
+0.62s call     tests/test_evaluation_runner.py::test_a_model_that_cites_a_neighbouring_passage_is_caught_by_the_source_metrics
+0.61s call     tests/test_evaluation_runner.py::test_the_command_runs_models_repeatedly_and_writes_both_reports
+0.58s call     tests/test_extraction_ui.py::test_a_run_that_needs_review_and_a_failed_run_are_explained
+0.55s call     tests/test_pdf_parser.py::test_ocr_failure_on_one_page_is_recorded_and_other_pages_continue
+0.54s call     tests/test_resumable_processing.py::test_resuming_does_not_create_relationships_twice
+0.51s setup    tests/test_equation_pdf.py::test_real_docling_finds_and_recognises_equations[digital]
+0.48s call     tests/test_pipeline_ocr.py::test_unavailable_ocr_fails_the_ocr_stage_and_a_retry_after_fixing_it_succeeds
+0.47s call     tests/test_migrations.py::test_downgrade_removes_tables_and_upgrade_is_repeatable
+0.46s call     tests/test_knowledge_ui.py::test_approving_and_rejecting_with_a_note
+0.41s call     tests/test_knowledge_ui.py::test_the_list_shows_counts_and_can_be_filtered
+0.40s call     tests/test_pipeline_ocr.py::test_a_page_whose_ocr_failed_completes_with_a_warning_not_as_a_clean_success
+0.40s call     tests/test_provenance.py::test_extraction_never_changes_the_source_text
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_structure_sample_book.py:64: the sample book is shorter than the excerpt used by this test
+SKIPPED [1] tests/test_structure_sample_book.py:76: the sample book is shorter than the excerpt used by this test
+SKIPPED [1] tests/test_structure_sample_book.py:87: the sample book is shorter than the excerpt used by this test
+SKIPPED [1] tests/test_structure_sample_book.py:99: the sample book is shorter than the excerpt used by this test
+SKIPPED [1] tests/test_structure_sample_book.py:109: the sample book is shorter than the excerpt used by this test
+SKIPPED [1] tests/test_structure_sample_book.py:117: the sample book is shorter than the excerpt used by this test
+SKIPPED [1] tests/test_structure_sample_book.py:129: the sample book is shorter than the excerpt used by this test
+1444 passed, 7 skipped, 41 warnings in 122.39s (0:02:02)
