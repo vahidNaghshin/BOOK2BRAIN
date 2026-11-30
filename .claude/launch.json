@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "book2brain",
+      "runtimeExecutable": ".venv/bin/streamlit",
+      "runtimeArgs": ["run", "app/main.py", "--server.port", "8765", "--server.headless", "true", "--browser.gatherUsageStats", "false"],
+      "port": 8765
+    },
+    {
+      "name": "book2brain-alt",
+      "runtimeExecutable": ".venv/bin/streamlit",
+      "runtimeArgs": ["run", "app/main.py", "--server.port", "8766", "--server.headless", "true", "--browser.gatherUsageStats", "false"],
+      "port": 8766
+    }
+  ]
+}
